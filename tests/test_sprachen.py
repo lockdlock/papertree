@@ -17,7 +17,7 @@ import unittest
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WEB = os.path.join(WURZEL, "web")
 SPRACHORDNER = os.path.join(WEB, "sprachen")
-SPRACHEN = ("de", "en", "fr", "it", "es")
+SPRACHEN = ("de", "en", "fr", "it", "es", "ja")
 
 # Gesucht wird nicht nach t(…), sondern nach allem, was wie ein Schlüssel
 # aussieht: die Hälfte davon steht in Tabellen und geht über eine Variable in

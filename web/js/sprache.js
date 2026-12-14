@@ -11,7 +11,7 @@
 // betreffen und nicht die halbe Ansicht.
 import { BASIS } from './api.js';
 
-export const SPRACHEN = ['de', 'en', 'fr', 'it', 'es'];
+export const SPRACHEN = ['de', 'en', 'fr', 'it', 'es', 'ja'];
 export const RUECKFALL = 'en';
 
 // Paperless kennt fürs Datum neben den Sprachen einen Sonderwert: ISO 8601,

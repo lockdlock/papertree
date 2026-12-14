@@ -16,7 +16,7 @@ import os
 import re
 
 # Die Oberfläche gibt es in diesen Sprachen; alles andere bekommt Englisch.
-SPRACHEN = ("de", "en", "fr", "it", "es")
+SPRACHEN = ("de", "en", "fr", "it", "es", "ja")
 
 # Wo Paperless die beiden Werte ablegt. Die Sprache steht zuoberst, weil
 # Paperless sie serverseitig selbst braucht.
