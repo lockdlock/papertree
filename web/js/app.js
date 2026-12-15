@@ -1,7 +1,7 @@
 // PaperTree – Verdrahtung und Wegweiser.
 import { api } from './api.js';
 import { stammLaden, stamm } from './stamm.js';
-import { baum, baumLaden, baumZeichnen, baumVerdrahten, fehlendeReferenzen,
+import { GEMEINSAM, baum, baumLaden, baumZeichnen, baumVerdrahten, darf, fehlendeReferenzen,
          gruppenVergessen, nachfahrenZahl, ordnerKinder, pfadVon, reiterVon,
          zaehlerVergessen } from './baum.js';
 import { listeZeichnen, markeChip, SPALTEN } from './liste.js';
@@ -9,7 +9,7 @@ import { detailAufraeumen, detailZeichnen } from './detail.js';
 import { editorOeffnen, editorVorbereiten } from './editor.js';
 import { beschreibe } from './kriterien.js';
 import { tooltipVerdrahten } from './tooltip.js';
-import { darstellung, darstellungLaden } from './darstellung.js';
+import { akzentSetzen, darstellung, darstellungLaden } from './darstellung.js';
 import { symbolInhalt, symboleLaden, symbolSvg } from './symbole.js';
 import { einstellungenZeichnen } from './einstellungen.js';
 import { sprache, spracheEinrichten, t, textenSetzen, tn, zahlText } from './sprache.js';
@@ -283,6 +283,15 @@ async function dashboard(params) {
 async function ordnerZeigen(id, params) {
   const knoten = baum.nachId[id];
   if (!knoten) { zeige(kasten(t('ordner.unbekannt'), true)); return; }
+  if (knoten.durchgang) {
+    // Nur der Weg zu freigegebenen Unterordnern: kein Inhalt, keine Filter.
+    const huelle = document.createElement('div');
+    const titel = document.createElement('h1');
+    titel.textContent = knoten.name;
+    huelle.append(titel, kasten(t('ordner.durchgang'), false));
+    zeige(huelle);
+    return;
+  }
 
   // Ein Reiter zeigt den Kopf seines Elternordners: der ist der Behälter,
   // die Reiter wechseln nur den Inhalt darunter. Bearbeitet wird trotzdem
@@ -322,12 +331,18 @@ async function ordnerZeigen(id, params) {
   const werkzeuge = document.createElement('div');
   werkzeuge.className = 'werkzeuge';
   // Angelegt wird immer im Behälter; bearbeitet wird, was gerade offen ist.
-  werkzeuge.append(
-    // Ordnerzeichen, nicht Plus: das Plus steht schon im Text.
-    werkzeugknopf('ordner', t('ordner.unterordnerNeu'), () => ordnerAnlegen(behaelter.id)),
-    werkzeugknopf('reiter', t('ordner.reiterNeu'), () => ordnerAnlegen(behaelter.id, true)),
-    werkzeugknopf('stift', t(knoten.als_reiter ? 'ordner.reiterBearbeiten' : 'ordner.bearbeiten'),
-                  () => ordnerBearbeiten(id)));
+  // Im gemeinsamen Baum nur, was die Rechte erlauben.
+  if (darf(behaelter, 'bearbeiten')) {
+    werkzeuge.append(
+      // Ordnerzeichen, nicht Plus: das Plus steht schon im Text.
+      werkzeugknopf('ordner', t('ordner.unterordnerNeu'), () => ordnerAnlegen(behaelter.id)),
+      werkzeugknopf('reiter', t('ordner.reiterNeu'), () => ordnerAnlegen(behaelter.id, true)));
+  }
+  if (darf(knoten, 'bearbeiten')) {
+    werkzeuge.append(
+      werkzeugknopf('stift', t(knoten.als_reiter ? 'ordner.reiterBearbeiten' : 'ordner.bearbeiten'),
+                    () => ordnerBearbeiten(id)));
+  }
   kopf.append(titel, anzahlAnzeige, werkzeuge);
   huelle.append(kopf);
 
@@ -692,22 +707,26 @@ async function ordnerBearbeiten(id) {
   const knoten = baum.nachId[id];
   if (!knoten) return;
   let geerbt = [];
+  let geerbtVerborgen = false;
   try {
     const ergebnis = await api.effektiv(id);
     geerbt = ergebnis.geerbt || [];
+    geerbtVerborgen = !!ergebnis.geerbt_verborgen;
   } catch (_) { /* dann ohne Anzeige des geerbten Teils */ }
-  editorOeffnen({ knoten, geerbt, kinderZahl: nachfahrenZahl(id) });
+  editorOeffnen({ knoten, geerbt, geerbtVerborgen, kinderZahl: nachfahrenZahl(id) });
 }
 
 async function ordnerAnlegen(elternId, alsReiter = false) {
   let geerbt = [];
-  if (elternId) {
+  let geerbtVerborgen = false;
+  if (elternId && elternId !== GEMEINSAM) {
     try {
       const ergebnis = await api.effektiv(elternId);
       geerbt = ergebnis.fuer_kind || [];
+      geerbtVerborgen = !!ergebnis.geerbt_verborgen;
     } catch (_) { /* dann ohne Anzeige */ }
   }
-  editorOeffnen({ knoten: null, elternId: elternId || null, geerbt, alsReiter });
+  editorOeffnen({ knoten: null, elternId: elternId || null, geerbt, geerbtVerborgen, alsReiter });
 }
 
 // --- Wegweiser ---------------------------------------------------------------
@@ -742,7 +761,7 @@ async function wegweiser() {
     }
     zeige(laedt(t('einstellungen.laedt')));
     try {
-      zeige(await einstellungenZeichnen());
+      zeige(await einstellungenZeichnen(ich));
     } catch (fehler) {
       zeige(kasten(t('fehler.einstellungen', { grund: fehler.message }), true));
     }
@@ -923,28 +942,14 @@ function oberflaecheVerdrahten() {
   sucheVerdrahten();
 }
 
-// Farbe und Hell/Dunkel kommen aus Paperless, wie die Sprache: PaperTree hat
-// dafür keine eigene Einstellung (siehe app/sprache.py).
+// Hell/Dunkel kommt aus Paperless, wie die Sprache (siehe app/sprache.py).
+// Die Themenfarbe stellt ein Admin in den Einstellungen von PaperTree ein.
 function themaAnwenden(thema) {
   const wurzel = document.documentElement;
   const t = thema || {};
   if (t.dunkel === 'an') wurzel.dataset.thema = 'dunkel';
   else if (t.dunkel === 'aus') wurzel.dataset.thema = 'hell';
   else delete wurzel.dataset.thema;
-  const farbe = /^#[0-9a-fA-F]{6}$/.test(t.farbe || '') ? t.farbe : '';
-  if (!farbe) {
-    for (const name of ['--akzent', '--akzent-leicht', '--auf-akzent']) {
-      wurzel.style.removeProperty(name);
-    }
-    return;
-  }
-  const r = parseInt(farbe.slice(1, 3), 16);
-  const g = parseInt(farbe.slice(3, 5), 16);
-  const b = parseInt(farbe.slice(5, 7), 16);
-  const hell = 0.299 * r + 0.587 * g + 0.114 * b > 160;
-  wurzel.style.setProperty('--akzent', farbe);
-  wurzel.style.setProperty('--akzent-leicht', `color-mix(in srgb, ${farbe} 14%, var(--flaeche))`);
-  wurzel.style.setProperty('--auf-akzent', hell ? '#1c2430' : '#ffffff');
 }
 
 async function start() {
@@ -975,6 +980,7 @@ async function start() {
   // Bequemlichkeit – wer die Adresse errät, wird vom Server abgewiesen.
   document.getElementById('einstellungen-link').hidden = !ich.benutzer.admin;
   await darstellungLaden();
+  akzentSetzen(darstellung.themaFarbe);
   // Sind Tag-Symbole vergeben, braucht die erste Liste sie schon: lieber
   // einmal darauf warten, als sie ohne Symbole zu zeichnen und danach nicht
   // mehr nachzuziehen. Ohne vergebene Symbole bleibt die Datei ungeladen.

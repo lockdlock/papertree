@@ -54,6 +54,8 @@
 }
 
 * { box-sizing: border-box; }
+/* hidden gilt auch für Elemente mit eigener display-Regel (.knopf u. a.). */
+[hidden] { display: none !important; }
 
 /* Die Seite ist ein Fenster, keine Rolle Papier: Kopf und Seitenleiste
    stehen fest, gescrollt wird nur im Inhaltsbereich. Darum bekommen html
@@ -941,3 +943,34 @@ legend { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color
 }
 .zuordnung-knoepfe { display: flex; gap: 6px; flex: 0 0 auto; }
 .fehler-text { color: var(--gefahr); }
+
+/* --- Gemeinsamer Baum ------------------------------------------------------ */
+.baum-abschnitt {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 10px 6px 2px; font-size: 11px; font-weight: 600;
+  letter-spacing: .04em; text-transform: uppercase; color: var(--leise);
+}
+.baum-abschnitt:first-child { margin-top: 2px; }
+.knoten-zeile.durchgang .knoten-name { color: var(--leise); font-style: italic; }
+.rechte-liste { display: grid; gap: 6px; margin: 6px 0 8px; }
+.rechte-eintrag { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: center; }
+.rechte-eintrag select { min-width: 0; }
+
+/* --- Themenfarbe (Einstellungen) ------------------------------------------- */
+.farbzeile { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.farbzeile .farbname { min-width: 120px; }
+.farbfeld {
+  display: inline-flex; align-items: stretch; border: 1px solid var(--rand);
+  border-radius: var(--rund); overflow: hidden; background: var(--flaeche);
+}
+.farbfeld input[type="color"] {
+  width: 56px; border: 0; padding: 0; margin: 0; background: none; cursor: pointer;
+}
+.farbfeld input[type="text"] {
+  border: 0; border-left: 1px solid var(--rand); padding: 6px 10px; width: 130px;
+  font: inherit; background: transparent; color: var(--text);
+}
+.farbe-zurueck { background: none; border: 0; color: var(--akzent); cursor: pointer; font: inherit; }
+.farbe-zurueck[disabled] { color: var(--leise); opacity: .5; cursor: default; }
+.farbe-paperless { margin: 8px 0 0; }
+.farbe-paperless code { font-size: 12px; }

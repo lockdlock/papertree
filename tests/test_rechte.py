@@ -218,6 +218,18 @@ class Schnittstelle(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(self.ids("admin"), {})
 
+    def test_themenfarbe_nur_admin(self):
+        c = self.c
+        r = c.put("/api/einstellungen/thema", json={"farbe": "#17541F"}, headers=self.als("qs"))
+        self.assertEqual(r.status_code, 403)
+        r = c.put("/api/einstellungen/thema", json={"farbe": "rot"}, headers=self.als("admin"))
+        self.assertEqual(r.status_code, 400)
+        r = c.put("/api/einstellungen/thema", json={"farbe": "#17541F"}, headers=self.als("admin"))
+        self.assertEqual(r.json()["farbe"], "#17541f")
+        self.assertEqual(c.get("/api/darstellung", headers=self.als("qs")).json()["thema_farbe"], "#17541f")
+        c.put("/api/einstellungen/thema", json={"farbe": ""}, headers=self.als("admin"))
+        self.assertEqual(c.get("/api/darstellung", headers=self.als("qs")).json()["thema_farbe"], "")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 // Der Ordner-Editor (F1.2, F1.4, F1.5, F1.6, F2, F3).
 import { api } from './api.js';
 import { stamm } from './stamm.js';
-import { baum, kinderVon } from './baum.js';
+import { GEMEINSAM, baum, darf, kinderVon } from './baum.js';
 import { alleArten, artFinden, ausFilter, beschreibe, nachFilter } from './kriterien.js';
 import { SORTIERUNGEN } from './liste.js';
 import { symbolInhalt, symboleLaden, symbolSvg } from './symbole.js';
@@ -74,6 +74,23 @@ export function editorVorbereiten(beiAenderung) {
     vorschauAnstossen();
   });
 
+  for (const id of ['e-rechte-erben', 'e-rechte-eigen']) {
+    d(id).addEventListener('change', () => {
+      if (d('e-rechte-eigen').checked && zustand.rechte == null) {
+        // Mit den geerbten beginnen: meist ändert man nur einen Eintrag.
+        zustand.rechte = (zustand.rechteGeerbt || []).map((e) => ({ ...e }));
+      }
+      if (d('e-rechte-erben').checked) zustand.rechte = null;
+      rechteZeichnen();
+    });
+  }
+  d('e-rechte-hinzu').addEventListener('click', () => {
+    const gruppe = (prinzipale.gruppen || [])[0];
+    zustand.rechte = zustand.rechte || [];
+    zustand.rechte.push({ art: 'gruppe', id: gruppe ? gruppe.id : 0, stufe: 'lesen' });
+    rechteZeichnen();
+  });
+
   d('e-neues-kriterium').addEventListener('change', (ereignis) => {
     const art = ereignis.target.value;
     ereignis.target.value = '';
@@ -119,10 +136,14 @@ export function editorVorbereiten(beiAenderung) {
   });
 }
 
-export async function editorOeffnen({ knoten, elternId, geerbt, kinderZahl, alsReiter }) {
+export async function editorOeffnen({ knoten, elternId, geerbt, kinderZahl, alsReiter,
+                                     geerbtVerborgen }) {
+  const imGemeinsamen = elternId === GEMEINSAM;
+  const elternKnoten = imGemeinsamen ? null : baum.nachId[elternId];
   zustand = {
     knoten: knoten ? { ...knoten } : {
-      id: null, name: '', eltern_id: elternId || null,
+      id: null, name: '', eltern_id: imGemeinsamen ? null : (elternId || null),
+      geteilt: imGemeinsamen || !!(elternKnoten && elternKnoten.geteilt),
       eigener_filter: false, filter: {}, kinder_einbeziehen: false,
       kinder_tief: true, eigenstaendig: false, sortierung: '-created',
       darstellung: 'liste', spalten: [], seitengroesse: 50, auf_dashboard: false,
@@ -130,7 +151,10 @@ export async function editorOeffnen({ knoten, elternId, geerbt, kinderZahl, alsR
       als_reiter: !!alsReiter,
     },
     geerbt: geerbt || [],
+    geerbtVerborgen: !!geerbtVerborgen,
     kinderZahl: kinderZahl || 0,
+    rechte: undefined,
+    rechteGeerbt: [],
     kriterien: [],
     roh: {},
   };
@@ -152,7 +176,8 @@ export async function editorOeffnen({ knoten, elternId, geerbt, kinderZahl, alsR
   d('e-seitengroesse').value = zustand.knoten.seitengroesse || 50;
   d('e-dashboard').checked = !!zustand.knoten.auf_dashboard;
   d('e-reiter').checked = !!zustand.knoten.als_reiter;
-  d('e-loeschen').style.display = zustand.knoten.id ? '' : 'none';
+  d('e-loeschen').style.display =
+    zustand.knoten.id && darf(zustand.knoten, 'verwalten') ? '' : 'none';
   d('e-link').value = '';
   d('e-link-meldung').textContent = '';
 
@@ -163,6 +188,7 @@ export async function editorOeffnen({ knoten, elternId, geerbt, kinderZahl, alsR
   geerbtZeigen();
   modusZeigen();
   kriterienZeichnen();
+  await rechteVorbereiten();
   d('editor').showModal();
   d('e-name').focus();
   vorschauAnstossen();
@@ -238,10 +264,15 @@ function gruppierungFuellen(gewaehlt) {
 function elternFuellen() {
   const feld = d('e-eltern');
   feld.innerHTML = '';
-  const oben = document.createElement('option');
-  oben.value = '';
-  oben.textContent = t('editor.obersteEbene');
-  feld.append(oben);
+  // Ordner wechseln nicht zwischen dem eigenen und dem gemeinsamen Baum.
+  const geteilt = !!zustand.knoten.geteilt;
+  const jetzt = zustand.knoten.eltern_id;
+  if (!geteilt || baum.gemeinsamAnlegen || jetzt == null) {
+    const oben = document.createElement('option');
+    oben.value = '';
+    oben.textContent = t('editor.obersteEbene');
+    feld.append(oben);
+  }
 
   // Ein Ordner darf nicht unter sich selbst liegen.
   const verboten = new Set();
@@ -256,14 +287,20 @@ function elternFuellen() {
   const einruecken = (elternId, tiefe) => {
     for (const knoten of kinderVon(elternId)) {
       if (verboten.has(knoten.id)) continue;
-      const option = document.createElement('option');
-      option.value = String(knoten.id);
-      option.textContent = ' '.repeat(tiefe * 3) + knoten.name;
-      feld.append(option);
+      // Im gemeinsamen Baum nur, wo angelegt werden darf (und der jetzige
+      // Platz, damit er im Feld steht).
+      const waehlbar = !geteilt || knoten.id === jetzt
+        || (!knoten.durchgang && darf(knoten, 'bearbeiten'));
+      if (waehlbar) {
+        const option = document.createElement('option');
+        option.value = String(knoten.id);
+        option.textContent = ' '.repeat(tiefe * 3) + knoten.name;
+        feld.append(option);
+      }
       einruecken(knoten.id, tiefe + 1);
     }
   };
-  if (baum.geladen) einruecken(null, 0);
+  if (baum.geladen) einruecken(geteilt ? GEMEINSAM : null, 0);
 
   feld.value = zustand.knoten.eltern_id ? String(zustand.knoten.eltern_id) : '';
 }
@@ -310,6 +347,10 @@ function modusZeigen() {
 function geerbtZeigen() {
   const kasten = d('e-geerbt');
   const eigenstaendig = d('e-eigenstaendig').checked;
+  if (zustand.geerbtVerborgen && !zustand.geerbt.length) {
+    kasten.textContent = t('editor.geerbtVerborgen');
+    return;
+  }
   if (!zustand.geerbt.length) {
     kasten.textContent = t('editor.keinGeerbter');
     return;
@@ -532,6 +573,16 @@ async function speichern() {
     als_reiter: d('e-reiter').checked,
     filter: d('e-eigener').checked ? nachFilter(zustand.kriterien, zustand.roh) : {},
   };
+  // Neu auf oberster Ebene des gemeinsamen Baums.
+  if (!zustand.knoten.id && zustand.knoten.geteilt && daten.eltern_id == null) {
+    daten.geteilt = true;
+  }
+  // Rechte nur, wenn sie hier überhaupt angeboten wurden.
+  if (zustand.rechte !== undefined) {
+    daten.rechte = zustand.rechte == null
+      ? null
+      : zustand.rechte.filter((e) => Number(e.id) > 0);
+  }
 
   if (zustand.knoten.id) {
     await api.ordnerAendern(zustand.knoten.id, daten);
@@ -539,6 +590,137 @@ async function speichern() {
     const ergebnis = await api.ordnerAnlegen(daten);
     zustand.knoten.id = ergebnis.id;
   }
+}
+
+// --- Rechte im gemeinsamen Baum ---------------------------------------------
+let prinzipale = { gruppen: [], benutzer: [] };
+let prinzipaleGeladen = false;
+const STUFEN_TEXT = {
+  lesen: 'editor.stufeLesen',
+  bearbeiten: 'editor.stufeBearbeiten',
+  verwalten: 'editor.stufeVerwalten',
+};
+
+/** Der Ordner, dessen Rechte für einen Knoten gelten – null: die Vorgabe. */
+function rechteQuelle(knoten) {
+  if (!knoten) return null;
+  if (knoten.rechte_eigen) return knoten;
+  return knoten.rechte_von ? baum.nachId[knoten.rechte_von] || null : null;
+}
+
+async function rechteVorbereiten() {
+  const k = zustand.knoten;
+  const eltern = k.eltern_id != null ? baum.nachId[k.eltern_id] : null;
+  let darfRechte = false;
+  if (k.geteilt) {
+    darfRechte = k.id
+      ? darf(k, 'verwalten')
+      : (eltern ? darf(eltern, 'verwalten') : baum.gemeinsamAnlegen);
+  }
+  d('e-rechteteil').hidden = !darfRechte;
+  zustand.rechte = undefined;
+  if (!darfRechte) return;
+  if (!prinzipaleGeladen) {
+    try {
+      prinzipale = await api.prinzipale();
+      prinzipaleGeladen = true;
+    } catch (_) { /* dann nur mit Kennungen */ }
+  }
+  const quelle = eltern ? rechteQuelle(eltern) : null;
+  zustand.rechteQuelle = quelle;
+  zustand.rechteGeerbt = (quelle && quelle.rechte) || [];
+  zustand.rechte = k.rechte_eigen ? (k.rechte || []).map((e) => ({ ...e })) : null;
+  rechteZeichnen();
+}
+
+function prinzipalName(art, id) {
+  const liste = art === 'benutzer' ? prinzipale.benutzer : prinzipale.gruppen;
+  const treffer = (liste || []).find((p) => Number(p.id) === Number(id));
+  return treffer ? treffer.name : '#' + id;
+}
+
+function rechteZeichnen() {
+  const eigen = zustand.rechte != null;
+  d('e-rechte-erben').checked = !eigen;
+  d('e-rechte-eigen').checked = eigen;
+  d('e-rechte-hinzu').hidden = !eigen;
+  const info = d('e-rechte-info');
+  const liste = d('e-rechte-liste');
+  liste.innerHTML = '';
+
+  if (!eigen) {
+    const quelle = zustand.rechteQuelle;
+    const worte = zustand.rechteGeerbt
+      .map((e) => prinzipalName(e.art, e.id) + ': ' + t(STUFEN_TEXT[e.stufe]))
+      .join(' · ');
+    info.textContent = quelle
+      ? t('editor.rechteVon', { name: quelle.name }) + (worte ? ' – ' + worte : '')
+      : t('editor.rechteVorgabe');
+    return;
+  }
+  info.textContent = zustand.rechte.length ? '' : t('editor.rechteLeer');
+
+  zustand.rechte.forEach((eintrag, stelle) => {
+    const reihe = document.createElement('div');
+    reihe.className = 'rechte-eintrag';
+
+    const art = document.createElement('select');
+    for (const [wert, schluessel] of [['gruppe', 'editor.artGruppe'], ['benutzer', 'editor.artBenutzer']]) {
+      const option = document.createElement('option');
+      option.value = wert;
+      option.textContent = t(schluessel);
+      art.append(option);
+    }
+    art.value = eintrag.art;
+    art.addEventListener('change', () => {
+      eintrag.art = art.value;
+      const erste = (art.value === 'benutzer' ? prinzipale.benutzer : prinzipale.gruppen)[0];
+      eintrag.id = erste ? erste.id : 0;
+      rechteZeichnen();
+    });
+
+    const wer = document.createElement('select');
+    const kandidaten = eintrag.art === 'benutzer' ? prinzipale.benutzer : prinzipale.gruppen;
+    const ids = new Set();
+    for (const p of kandidaten || []) {
+      const option = document.createElement('option');
+      option.value = String(p.id);
+      option.textContent = p.name;
+      wer.append(option);
+      ids.add(Number(p.id));
+    }
+    if (eintrag.id && !ids.has(Number(eintrag.id))) {
+      const option = document.createElement('option');
+      option.value = String(eintrag.id);
+      option.textContent = '#' + eintrag.id;
+      wer.append(option);
+    }
+    wer.value = String(eintrag.id);
+    wer.addEventListener('change', () => { eintrag.id = Number(wer.value); });
+
+    const stufe = document.createElement('select');
+    for (const wert of Object.keys(STUFEN_TEXT)) {
+      const option = document.createElement('option');
+      option.value = wert;
+      option.textContent = t(STUFEN_TEXT[wert]);
+      stufe.append(option);
+    }
+    stufe.value = eintrag.stufe;
+    stufe.addEventListener('change', () => { eintrag.stufe = stufe.value; });
+
+    const weg = document.createElement('button');
+    weg.type = 'button';
+    weg.className = 'knopf klein';
+    weg.textContent = '×';
+    weg.title = t('allgemein.loeschen');
+    weg.addEventListener('click', () => {
+      zustand.rechte.splice(stelle, 1);
+      rechteZeichnen();
+    });
+
+    reihe.append(art, wer, stufe, weg);
+    liste.append(reihe);
+  });
 }
 
 function escape(text) {

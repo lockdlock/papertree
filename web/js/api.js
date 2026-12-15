@@ -46,8 +46,9 @@ export const api = {
   ordnerAnlegen: (daten) => ruf('api/baum', { methode: 'POST', koerper: daten }),
   ordnerAendern: (id, daten) => ruf('api/baum/' + id, { methode: 'PATCH', koerper: daten }),
   ordnerLoeschen: (id) => ruf('api/baum/' + id, { methode: 'DELETE' }),
-  reihenfolge: (eltern_id, ids) =>
-    ruf('api/baum/reihenfolge', { methode: 'POST', koerper: { eltern_id, ids } }),
+  reihenfolge: (eltern_id, ids, geteilt = false) =>
+    ruf('api/baum/reihenfolge', { methode: 'POST', koerper: { eltern_id, ids, geteilt } }),
+  prinzipale: () => ruf('api/prinzipale'),
   dashboardReihenfolge: (ids) =>
     ruf('api/dashboard/reihenfolge', { methode: 'POST', koerper: { ids } }),
 
@@ -72,6 +73,8 @@ export const api = {
   // Darstellung: Symbole für Tags, Logos für Korrespondenten (F7). Lesen
   // darf jeder, ändern nur ein Administrator – geprüft wird das im Server.
   darstellung: () => ruf('api/darstellung'),
+  themaFarbe: (farbe) =>
+    ruf('api/einstellungen/thema', { methode: 'PUT', koerper: { farbe } }),
   tagSymbol: (tagId, symbol) =>
     ruf('api/einstellungen/tags/' + tagId, { methode: 'PUT', koerper: { symbol } }),
   logoHochladen: async (korrespondentId, datei) => {

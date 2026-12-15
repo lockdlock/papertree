@@ -200,6 +200,22 @@
         </label>
       </fieldset>
 
+      <fieldset class="rechteteil" id="e-rechteteil" hidden>
+        <legend data-i18n="editor.rechte">Rechte</legend>
+        <label class="haken">
+          <input type="radio" name="e-rechte-art" id="e-rechte-erben" value="erben">
+          <span data-i18n="editor.rechteErben">Vom übergeordneten Ordner übernehmen</span>
+        </label>
+        <label class="haken">
+          <input type="radio" name="e-rechte-art" id="e-rechte-eigen" value="eigen">
+          <span data-i18n="editor.rechteEigen">Eigene Rechte für diesen Ordner</span>
+        </label>
+        <p class="hinweis" id="e-rechte-info"></p>
+        <div class="rechte-liste" id="e-rechte-liste"></div>
+        <button type="button" class="knopf klein" id="e-rechte-hinzu"
+                data-i18n="editor.rechteHinzu">+ Eintrag</button>
+      </fieldset>
+
     </div>
 
     <footer class="dialog-fuss">

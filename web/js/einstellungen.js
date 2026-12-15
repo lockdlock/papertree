@@ -7,7 +7,8 @@
 import { api } from './api.js';
 import { stamm } from './stamm.js';
 import {
-  darstellungLaden, korrespondentLogo, logoMerken, tagSymbol, tagSymbolMerken,
+  akzentSetzen, darstellung, darstellungLaden, korrespondentLogo, logoMerken, tagSymbol,
+  tagSymbolMerken,
 } from './darstellung.js';
 import { symboleLaden, symbolSvg } from './symbole.js';
 import { symbolWaehlen } from './symbolwahl.js';
@@ -27,6 +28,107 @@ function meldung(behaelter, text, istFehler = false) {
   behaelter.textContent = text;
   behaelter.className = 'hinweis' + (istFehler ? ' fehler-text' : '');
   if (!istFehler && text) setTimeout(() => { behaelter.textContent = ''; }, 3000);
+}
+
+// --- Themenfarbe -------------------------------------------------------------
+// Gilt für alle. Leer heisst: die eingebaute Farbe von PaperTree. Darunter
+// steht zum Vergleich die Farbe, die in Paperless eingestellt ist.
+function themaAbschnitt(ich) {
+  const karte = document.createElement('div');
+  karte.className = 'karte einstellungskarte';
+
+  const kopf = document.createElement('div');
+  kopf.className = 'einstellungskopf';
+  const titel = document.createElement('h2');
+  titel.textContent = t('einstellungen.thema');
+  const erklaerung = document.createElement('p');
+  erklaerung.className = 'hinweis';
+  erklaerung.textContent = t('einstellungen.themaErklaerung');
+  kopf.append(titel, erklaerung);
+
+  const zeile = document.createElement('div');
+  zeile.className = 'farbzeile';
+  const name = document.createElement('span');
+  name.className = 'farbname';
+  name.textContent = t('einstellungen.themaFarbe');
+
+  const feld = document.createElement('span');
+  feld.className = 'farbfeld';
+  const waehler = document.createElement('input');
+  waehler.type = 'color';
+  waehler.title = t('einstellungen.themaFarbe');
+  const text = document.createElement('input');
+  text.type = 'text';
+  text.placeholder = '#rrggbb';
+  text.maxLength = 7;
+  text.spellcheck = false;
+  text.autocomplete = 'off';
+  feld.append(waehler, text);
+
+  const zurueck = document.createElement('button');
+  zurueck.type = 'button';
+  zurueck.className = 'farbe-zurueck';
+  zurueck.textContent = '× ' + t('einstellungen.themaZuruecksetzen');
+
+  const rueckmeldung = document.createElement('p');
+  rueckmeldung.className = 'hinweis';
+
+  const paperless = document.createElement('p');
+  paperless.className = 'hinweis farbe-paperless';
+  const pFarbe = ((ich && ich.benutzer && ich.benutzer.thema) || {}).farbe || '';
+  if (pFarbe) {
+    paperless.textContent = t('einstellungen.themaPaperless') + ' ';
+    const code = document.createElement('code');
+    code.textContent = pFarbe;
+    paperless.append(code);
+  } else {
+    paperless.textContent = t('einstellungen.themaPaperlessLeer');
+  }
+
+  const zeigen = () => {
+    const farbe = darstellung.themaFarbe || '';
+    text.value = farbe;
+    // Ohne eigene Farbe zeigt das Feld die eingebaute.
+    waehler.value = farbe || getComputedStyle(document.documentElement)
+      .getPropertyValue('--akzent').trim() || '#2f6bd8';
+    zurueck.disabled = !farbe;
+  };
+
+  const speichern = async (farbe) => {
+    try {
+      const ergebnis = await api.themaFarbe(farbe);
+      darstellung.themaFarbe = ergebnis.farbe || '';
+      akzentSetzen(darstellung.themaFarbe);
+      zeigen();
+      meldung(rueckmeldung, t('einstellungen.themaGesetzt'));
+    } catch (fehler) {
+      meldung(rueckmeldung, t('einstellungen.nichtGespeichert', { grund: fehler.message }), true);
+      zeigen();
+    }
+  };
+
+  waehler.addEventListener('change', () => speichern(waehler.value.toLowerCase()));
+  const textUebernehmen = () => {
+    const wert = text.value.trim().toLowerCase();
+    if (wert === (darstellung.themaFarbe || '')) return;
+    if (!wert) { speichern(''); return; }
+    const farbe = wert.startsWith('#') ? wert : '#' + wert;
+    if (!/^#[0-9a-f]{6}$/.test(farbe)) {
+      meldung(rueckmeldung, t('einstellungen.themaUngueltig'), true);
+      return;
+    }
+    speichern(farbe);
+  };
+  text.addEventListener('change', textUebernehmen);
+  text.addEventListener('keydown', (ereignis) => {
+    if (ereignis.key === 'Enter') { ereignis.preventDefault(); textUebernehmen(); }
+  });
+  zurueck.addEventListener('click', () => speichern(''));
+
+  zeile.append(name, feld, zurueck);
+  karte.append(kopf, zeile, paperless, rueckmeldung);
+  zeigen();
+  return karte;
 }
 
 // --- Tags --------------------------------------------------------------------
@@ -264,7 +366,7 @@ function logoZeile(korrespondent, rueckmeldung) {
 }
 
 // --- Seite -------------------------------------------------------------------
-export async function einstellungenZeichnen() {
+export async function einstellungenZeichnen(ich) {
   await darstellungLaden(true);
 
   const huelle = document.createElement('div');
@@ -277,7 +379,7 @@ export async function einstellungenZeichnen() {
 
   const spalten = document.createElement('div');
   spalten.className = 'einstellungen';
-  spalten.append(tagsAbschnitt(), korrespondentenAbschnitt());
+  spalten.append(themaAbschnitt(ich), tagsAbschnitt(), korrespondentenAbschnitt());
   huelle.append(spalten);
   return huelle;
 }

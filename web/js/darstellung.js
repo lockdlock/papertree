@@ -10,8 +10,29 @@ export const darstellung = {
   tags: {},
   // Korrespondent-ID (als Text) -> { logo: url }
   korrespondenten: {},
+  // Themenfarbe von PaperTree ('#rrggbb'); leer heisst: die eingebaute.
+  themaFarbe: '',
   geladen: false,
 };
+
+/** Setzt die Akzentfarbe der Oberfläche; leer stellt die eingebaute her. */
+export function akzentSetzen(farbe) {
+  const wurzel = document.documentElement;
+  if (!/^#[0-9a-fA-F]{6}$/.test(farbe || '')) {
+    for (const name of ['--akzent', '--akzent-leicht', '--auf-akzent']) {
+      wurzel.style.removeProperty(name);
+    }
+    return;
+  }
+  const r = parseInt(farbe.slice(1, 3), 16);
+  const g = parseInt(farbe.slice(3, 5), 16);
+  const b = parseInt(farbe.slice(5, 7), 16);
+  // Auf hellen Farben dunkle Schrift, sonst weisse.
+  const hell = 0.299 * r + 0.587 * g + 0.114 * b > 160;
+  wurzel.style.setProperty('--akzent', farbe);
+  wurzel.style.setProperty('--akzent-leicht', `color-mix(in srgb, ${farbe} 14%, var(--flaeche))`);
+  wurzel.style.setProperty('--auf-akzent', hell ? '#1c2430' : '#ffffff');
+}
 
 export async function darstellungLaden(neu = false) {
   if (darstellung.geladen && !neu) return darstellung;
@@ -19,6 +40,7 @@ export async function darstellungLaden(neu = false) {
     const daten = await api.darstellung();
     darstellung.tags = daten.tags || {};
     darstellung.korrespondenten = daten.korrespondenten || {};
+    darstellung.themaFarbe = daten.thema_farbe || '';
     darstellung.geladen = true;
   } catch (_) {
     // Ohne diese Angaben sieht die Liste schlichter aus, funktioniert aber.

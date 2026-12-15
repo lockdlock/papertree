@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import html
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -835,6 +836,8 @@ async def darstellung(anfrage: Request):
     """Symbole und Logos für die Anzeige – für jeden lesbar, gepflegt vom Admin."""
     await _benutzer(anfrage)
     return {
+        # Die Themenfarbe von PaperTree; leer heisst: die eingebaute.
+        "thema_farbe": db.einstellung_lesen("thema_farbe"),
         "tags": db.tag_symbole(),
         "korrespondenten": {
             str(kid): {"logo": _logo_url(kid)}
@@ -866,6 +869,20 @@ async def logo_holen(anfrage: Request, korrespondent_id: int):
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+_FARBE = re.compile(r"^#[0-9a-f]{6}$")
+
+
+@app.put("/api/einstellungen/thema")
+async def thema_setzen(anfrage: Request, daten: dict = Body(...)):
+    """Die Themenfarbe für alle. Leer setzt sie auf die Vorgabe zurück."""
+    await _admin(anfrage)
+    farbe = str(daten.get("farbe") or "").strip().lower()
+    if farbe and not _FARBE.match(farbe):
+        raise ValueError("Farbe als #rrggbb angeben")
+    db.einstellung_setzen("thema_farbe", farbe)
+    return {"farbe": farbe}
 
 
 @app.put("/api/einstellungen/tags/{tag_id}")

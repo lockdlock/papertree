@@ -5,7 +5,41 @@ import { ausFilter } from './kriterien.js';
 import { satzJetzt, symbolInhalt, symboleLaden, symbolSvg } from './symbole.js';
 import { sprache, t, tn, zahlText } from './sprache.js';
 
-export const baum = { knoten: [], nachId: {}, kinder: {}, geladen: false };
+export const baum = { knoten: [], nachId: {}, kinder: {}, geladen: false, gemeinsamAnlegen: false };
+
+// Der gemeinsame Baum steht neben dem eigenen. Seine oberste Ebene läuft
+// unter diesem Schlüssel, die des eigenen Baums unter 'wurzel'.
+export const GEMEINSAM = 'gemeinsam';
+const STUFEN = ['', 'lesen', 'bearbeiten', 'verwalten'];
+
+/** Darf der Benutzer am Ordner, was die Stufe verlangt? Im eigenen Baum
+ *  immer. Entschieden wird im Server; hier geht es nur darum, keine Knöpfe
+ *  zu zeigen, die doch abgewiesen würden. */
+export function darf(knoten, stufe) {
+  if (!knoten) return false;
+  if (!knoten.geteilt) return true;
+  return STUFEN.indexOf(knoten.stufe || '') >= STUFEN.indexOf(stufe);
+}
+
+/** Wohin ein Knoten in der Reihenfolge gehört: sein Elternordner oder die
+ *  oberste Ebene seines Baums. */
+export function elternSchluessel(knoten) {
+  if (knoten.eltern_id != null) return knoten.eltern_id;
+  return knoten.geteilt ? GEMEINSAM : null;
+}
+
+/** Darf unter diesem Elternschlüssel angelegt und sortiert werden? */
+export function darfAnlegenUnter(schluessel) {
+  if (schluessel === GEMEINSAM) return baum.gemeinsamAnlegen;
+  if (schluessel == null) return true;
+  return darf(baum.nachId[schluessel], 'bearbeiten');
+}
+
+function reihenfolgeSetzen(schluessel, ids) {
+  return schluessel === GEMEINSAM
+    ? api.reihenfolge(null, ids, true)
+    : api.reihenfolge(schluessel, ids);
+}
 
 const OFFEN_SCHLUESSEL = 'papertree.offen';
 const offen = new Set(ladeOffen());
@@ -23,10 +57,12 @@ function merkeOffen() {
 export async function baumLaden() {
   const daten = await api.baum();
   baum.knoten = daten.ordner || [];
+  baum.gemeinsamAnlegen = !!daten.gemeinsam_anlegen;
   baum.nachId = Object.fromEntries(baum.knoten.map((k) => [k.id, k]));
   baum.kinder = {};
   for (const knoten of baum.knoten) {
-    const schluessel = knoten.eltern_id == null ? 'wurzel' : String(knoten.eltern_id);
+    const oben = elternSchluessel(knoten);
+    const schluessel = oben == null ? 'wurzel' : String(oben);
     (baum.kinder[schluessel] = baum.kinder[schluessel] || []).push(knoten);
   }
   for (const liste of Object.values(baum.kinder)) {
@@ -131,17 +167,41 @@ export function baumZeichnen(aktiveId) {
   const behaelter = document.getElementById('baum');
   behaelter.innerHTML = '';
   symbolsatzSichern();
-  if (!baum.knoten.length) {
+  const gemeinsam = kinderVon(GEMEINSAM).length > 0 || baum.gemeinsamAnlegen;
+  if (gemeinsam) {
+    behaelter.append(abschnitt(t('baum.gemeinsam'), baum.gemeinsamAnlegen));
+    behaelter.append(ebene(GEMEINSAM, aktiveId));
+    behaelter.append(abschnitt(t('baum.eigene'), false));
+  }
+  if (!kinderVon(null).length) {
     const leer = document.createElement('p');
     leer.className = 'hinweis';
     leer.style.padding = '8px 10px';
     leer.textContent = t('baum.leer');
     behaelter.append(leer);
-    return;
+  } else {
+    behaelter.append(ebene(null, aktiveId));
   }
-  behaelter.append(ebene(null, aktiveId));
   hintergrundVerdrahten(behaelter);
   zaehlerNachladen();
+}
+
+function abschnitt(text, mitAnlegen) {
+  const kopf = document.createElement('div');
+  kopf.className = 'baum-abschnitt';
+  const name = document.createElement('span');
+  name.textContent = text;
+  kopf.append(name);
+  if (mitAnlegen) {
+    const neu = document.createElement('button');
+    neu.type = 'button';
+    neu.className = 'knopf klein';
+    neu.textContent = '+';
+    neu.title = t('baum.gemeinsamNeu');
+    neu.addEventListener('click', () => beiAnlegen && beiAnlegen(GEMEINSAM));
+    kopf.append(neu);
+  }
+  return kopf;
 }
 
 // Ablegen auf die freie Fläche heisst: auf die oberste Ebene, ans Ende.
@@ -165,7 +225,7 @@ function hintergrundVerdrahten(behaelter) {
     if (gezogen == null) return;
     ereignis.preventDefault();
     const knoten = baum.nachId[gezogen];
-    if (!knoten || knoten.eltern_id == null) { gezogen = null; return; }
+    if (!knoten || knoten.geteilt || knoten.eltern_id == null) { gezogen = null; return; }
     const ids = kinderVon(null).map((k) => k.id).filter((id) => id !== gezogen);
     ids.push(gezogen);
     gezogen = null;
@@ -309,24 +369,38 @@ document.addEventListener('drop', () => {
 
 async function ablegen(zielKnoten, zone, aktiveId) {
   if (!gezogen || String(gezogen) === String(zielKnoten.id)) return;
-  if (istNachfahre(gezogen, zielKnoten.id)) return;
+  if (!ablegenErlaubt(zielKnoten, zone)) return;
 
   if (zone === 'hinein') {
     const ids = kinderVon(zielKnoten.id).map((k) => k.id).filter((id) => id !== gezogen);
     ids.push(gezogen);
-    await api.reihenfolge(zielKnoten.id, ids);
+    await reihenfolgeSetzen(zielKnoten.id, ids);
   } else {
-    const ids = kinderVon(zielKnoten.eltern_id).map((k) => k.id).filter((id) => id !== gezogen);
+    const oben = elternSchluessel(zielKnoten);
+    const ids = kinderVon(oben).map((k) => k.id).filter((id) => id !== gezogen);
     const stelle = ids.indexOf(zielKnoten.id);
     ids.splice(zone === 'davor' ? stelle : stelle + 1, 0, gezogen);
-    await api.reihenfolge(zielKnoten.eltern_id, ids);
+    await reihenfolgeSetzen(oben, ids);
   }
   gezogen = null;
   await baumLaden();
   baumZeichnen(aktiveId);
 }
 
+// Verschoben wird nur innerhalb eines Baums, und im gemeinsamen nur mit
+// Recht: der Ordner selbst verwalten, am Ziel anlegen dürfen.
+function ablegenErlaubt(zielKnoten, zone) {
+  const quelle = baum.nachId[gezogen];
+  if (!quelle || zielKnoten.durchgang) return false;
+  if (!!quelle.geteilt !== !!zielKnoten.geteilt) return false;
+  if (istNachfahre(gezogen, zielKnoten.id)) return false;
+  const ziel = zone === 'hinein' ? zielKnoten.id : elternSchluessel(zielKnoten);
+  if (!darfAnlegenUnter(ziel)) return false;
+  return String(ziel) === String(elternSchluessel(quelle)) || darf(quelle, 'verwalten');
+}
+
 function ziehenVerdrahten(zeile, knoten, aktiveId) {
+  if (knoten.durchgang || !darf(knoten, 'bearbeiten')) return;
   zeile.draggable = true;
 
   zeile.addEventListener('dragstart', (ereignis) => {
@@ -343,10 +417,11 @@ function ziehenVerdrahten(zeile, knoten, aktiveId) {
   });
 
   zeile.addEventListener('dragover', (ereignis) => {
-    if (gezogen == null || istNachfahre(gezogen, knoten.id)) return;
+    if (gezogen == null) return;
+    const zone = zoneVon(ereignis, zeile);
+    if (!ablegenErlaubt(knoten, zone)) return;
     ereignis.preventDefault();
     ereignis.dataTransfer.dropEffect = 'move';
-    const zone = zoneVon(ereignis, zeile);
     if (zeile.classList.contains('ziel-' + zone)) return;
     zeile.classList.remove('ziel-davor', 'ziel-danach', 'ziel-hinein');
     zeile.classList.add('ziel-' + zone);
@@ -373,7 +448,8 @@ function zeile(knoten, aktiveId) {
   // Ein aufspannender Ordner ist aufklappbar, auch ohne eigene Unterordner.
   const hatKinder = ordnerKinder(knoten.id).length > 0 || !!knoten.gruppieren_nach;
   const zeile = document.createElement('div');
-  zeile.className = 'knoten-zeile' + (String(knoten.id) === String(aktiveId) ? ' aktiv' : '');
+  zeile.className = 'knoten-zeile' + (String(knoten.id) === String(aktiveId) ? ' aktiv' : '')
+    + (knoten.durchgang ? ' durchgang' : '');
   zeile.dataset.knotenId = knoten.id;
   ziehenVerdrahten(zeile, knoten, aktiveId);
 
@@ -399,10 +475,12 @@ function zeile(knoten, aktiveId) {
 
   const name = document.createElement('button');
   name.type = 'button';
-  const nurNavigation = !knoten.eigener_filter && !knoten.kinder_einbeziehen;
+  // Ein Durchgang ist nur der Weg zu einem freigegebenen Unterordner.
+  const nurNavigation = knoten.durchgang || (!knoten.eigener_filter && !knoten.kinder_einbeziehen);
   name.className = 'knoten-name' + (nurNavigation ? ' navigation' : '');
   name.textContent = knoten.name;
-  name.title = nurNavigation ? t('baum.nurNavigation') : '';
+  name.title = knoten.durchgang ? t('baum.durchgang')
+    : nurNavigation ? t('baum.nurNavigation') : '';
   name.addEventListener('click', () => {
     if (nurNavigation && hatKinder) {
       if (offen.has(knoten.id)) offen.delete(knoten.id); else offen.add(knoten.id);
@@ -428,6 +506,8 @@ function zeile(knoten, aktiveId) {
     anzahl.textContent = zaehler.has(knoten.id) ? zahlText(zaehler.get(knoten.id)) : '';
     zeile.append(anzahl);
   }
+
+  if (!menueEintraege(knoten, aktiveId).length) return zeile;
 
   const menue = document.createElement('button');
   menue.type = 'button';
@@ -477,35 +557,49 @@ document.addEventListener('keydown', (ereignis) => {
 window.addEventListener('resize', menueSchliessen);
 window.addEventListener('scroll', menueSchliessen, true);
 
-function kontextmenue(knoten, anker, aktiveId) {
-  menueSchliessen();
-
-  const geschwister = kinderVon(knoten.eltern_id);
+/** Was das Ordnermenü anbietet – nur, was der Benutzer auch darf. */
+function menueEintraege(knoten, aktiveId) {
+  if (knoten.durchgang) return [];
+  const oben = elternSchluessel(knoten);
+  const geschwister = kinderVon(oben);
   const stelle = geschwister.findIndex((g) => g.id === knoten.id);
   const nachfahren = nachfahrenZahl(knoten.id);
+  const eintraege = [];
+  if (darf(knoten, 'bearbeiten')) {
+    eintraege.push(
+      { symbol: 'stift', text: t('menue.bearbeiten'), tun: () => beiBearbeiten && beiBearbeiten(knoten.id) },
+      { symbol: 'plus', text: t('menue.unterordner'), tun: () => beiAnlegen && beiAnlegen(knoten.id) },
+    );
+  }
+  if (darfAnlegenUnter(oben)) {
+    if (stelle > 0) {
+      eintraege.push({ symbol: 'hoch', text: t('menue.hoch'), tun: () => verschieben(knoten, -1, aktiveId) });
+    }
+    if (stelle < geschwister.length - 1) {
+      eintraege.push({ symbol: 'runter', text: t('menue.runter'), tun: () => verschieben(knoten, 1, aktiveId) });
+    }
+  }
+  if (darf(knoten, 'verwalten')) {
+    if (eintraege.length) eintraege.push({ trenner: true });
+    eintraege.push({
+      symbol: 'muell', text: t('allgemein.loeschen'), gefahr: true,
+      tun: async () => {
+        const frage = nachfahren
+          ? tn('menue.loeschenMitKindern', nachfahren, { name: knoten.name })
+          : t('menue.loeschenFrage', { name: knoten.name });
+        if (!confirm(frage)) return;
+        await api.ordnerLoeschen(knoten.id);
+        if (beiAktualisieren) beiAktualisieren(knoten.eltern_id || null);
+      },
+    });
+  }
+  return eintraege;
+}
 
-  const eintraege = [
-    { symbol: 'stift', text: t('menue.bearbeiten'), tun: () => beiBearbeiten && beiBearbeiten(knoten.id) },
-    { symbol: 'plus', text: t('menue.unterordner'), tun: () => beiAnlegen && beiAnlegen(knoten.id) },
-  ];
-  if (stelle > 0) {
-    eintraege.push({ symbol: 'hoch', text: t('menue.hoch'), tun: () => verschieben(knoten, -1, aktiveId) });
-  }
-  if (stelle < geschwister.length - 1) {
-    eintraege.push({ symbol: 'runter', text: t('menue.runter'), tun: () => verschieben(knoten, 1, aktiveId) });
-  }
-  eintraege.push({ trenner: true });
-  eintraege.push({
-    symbol: 'muell', text: t('allgemein.loeschen'), gefahr: true,
-    tun: async () => {
-      const frage = nachfahren
-        ? tn('menue.loeschenMitKindern', nachfahren, { name: knoten.name })
-        : t('menue.loeschenFrage', { name: knoten.name });
-      if (!confirm(frage)) return;
-      await api.ordnerLoeschen(knoten.id);
-      if (beiAktualisieren) beiAktualisieren(knoten.eltern_id || null);
-    },
-  });
+function kontextmenue(knoten, anker, aktiveId) {
+  menueSchliessen();
+  const eintraege = menueEintraege(knoten, aktiveId);
+  if (!eintraege.length) return;
 
   const menue = document.createElement('div');
   menue.className = 'menue';
@@ -561,13 +655,14 @@ function kontextmenue(knoten, anker, aktiveId) {
 }
 
 async function verschieben(knoten, richtung, aktiveId) {
-  const geschwister = kinderVon(knoten.eltern_id).map((g) => g.id);
+  const oben = elternSchluessel(knoten);
+  const geschwister = kinderVon(oben).map((g) => g.id);
   const stelle = geschwister.indexOf(knoten.id);
   const ziel = stelle + richtung;
   if (ziel < 0 || ziel >= geschwister.length) return;
   geschwister.splice(stelle, 1);
   geschwister.splice(ziel, 0, knoten.id);
-  await api.reihenfolge(knoten.eltern_id, geschwister);
+  await reihenfolgeSetzen(oben, geschwister);
   await baumLaden();
   baumZeichnen(aktiveId);
 }

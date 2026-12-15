@@ -24,7 +24,7 @@ from .tree import (
     Knoten,
 )
 
-SCHEMA_STAND = 7
+SCHEMA_STAND = 8
 
 # Der gemeinsame Baum gehört keinem Benutzer: er liegt unter dieser Kennung.
 # Paperless vergibt Benutzerkennungen ab 1, die 0 ist also frei.
@@ -46,6 +46,14 @@ _WANDLUNGEN = {
         # dafür nicht: dort zählt die Stellung unter dem eigenen Elternordner,
         # auf der Startseite stehen Ordner aus verschiedenen Ebenen nebeneinander.
         "ALTER TABLE ordner ADD COLUMN dashboard_reihenfolge INTEGER NOT NULL DEFAULT 0",
+    ],
+    8: [
+        # Einstellungen, die für alle gelten (etwa die Themenfarbe).
+        """CREATE TABLE IF NOT EXISTS einstellung (
+            schluessel TEXT PRIMARY KEY,
+            wert       TEXT NOT NULL,
+            geaendert  TEXT NOT NULL
+        )""",
     ],
     7: [
         # Rechte je Ordner im gemeinsamen Baum. NULL heisst: geerbt.
@@ -112,6 +120,11 @@ CREATE TABLE IF NOT EXISTS korrespondent_logo (
     datei            TEXT NOT NULL,
     mime             TEXT NOT NULL,
     geaendert        TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS einstellung (
+    schluessel TEXT PRIMARY KEY,
+    wert       TEXT NOT NULL,
+    geaendert  TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS schema_stand (stand INTEGER NOT NULL);
 """
@@ -472,3 +485,26 @@ def korrespondent_logo_loeschen(korrespondent_id: int) -> dict | None:
             (int(korrespondent_id),),
         )
     return vorher
+
+
+# --- Einstellungen für alle (gepflegt vom Admin) -----------------------------
+def einstellung_lesen(schluessel: str) -> str:
+    with verbinde() as v:
+        zeile = v.execute(
+            "SELECT wert FROM einstellung WHERE schluessel = ?", (schluessel,)
+        ).fetchone()
+    return zeile["wert"] if zeile else ""
+
+
+def einstellung_setzen(schluessel: str, wert: str) -> None:
+    """Leer heisst: zurück zur Vorgabe."""
+    with verbinde() as v:
+        if wert:
+            v.execute(
+                "INSERT INTO einstellung (schluessel, wert, geaendert) VALUES (?, ?, ?) "
+                "ON CONFLICT(schluessel) DO UPDATE SET wert = excluded.wert, "
+                "geaendert = excluded.geaendert",
+                (schluessel, wert, _jetzt()),
+            )
+        else:
+            v.execute("DELETE FROM einstellung WHERE schluessel = ?", (schluessel,))
