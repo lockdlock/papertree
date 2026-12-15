@@ -19,9 +19,11 @@ export const darstellung = {
 export function akzentSetzen(farbe) {
   const wurzel = document.documentElement;
   if (!/^#[0-9a-fA-F]{6}$/.test(farbe || '')) {
-    for (const name of ['--akzent', '--akzent-leicht', '--auf-akzent']) {
+    for (const name of ['--akzent', '--akzent-leicht', '--auf-akzent', '--akzent-schrift']) {
       wurzel.style.removeProperty(name);
     }
+    // Ohne eigene Farbe bleibt der Kopf weiss, wie im Original.
+    delete wurzel.dataset.akzent;
     return;
   }
   const r = parseInt(farbe.slice(1, 3), 16);
@@ -30,8 +32,14 @@ export function akzentSetzen(farbe) {
   // Auf hellen Farben dunkle Schrift, sonst weisse.
   const hell = 0.299 * r + 0.587 * g + 0.114 * b > 160;
   wurzel.style.setProperty('--akzent', farbe);
-  wurzel.style.setProperty('--akzent-leicht', `color-mix(in srgb, ${farbe} 14%, var(--flaeche))`);
+  wurzel.style.setProperty('--akzent-leicht', `color-mix(in srgb, ${farbe} 22%, var(--flaeche))`);
   wurzel.style.setProperty('--auf-akzent', hell ? '#1c2430' : '#ffffff');
+  // Eine helle Farbe ist als Schrift auf hellem Grund kaum lesbar: Links
+  // bekommen dann eine abgedunkelte Fassung derselben Farbe.
+  wurzel.style.setProperty('--akzent-schrift',
+    hell ? `color-mix(in srgb, ${farbe} 45%, #1c2430)` : farbe);
+  // Mit eigener Farbe trägt der Kopf sie, wie in Paperless die Leiste oben.
+  wurzel.dataset.akzent = 'eigen';
 }
 
 export async function darstellungLaden(neu = false) {

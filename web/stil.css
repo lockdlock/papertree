@@ -76,7 +76,8 @@ body {
   -webkit-text-size-adjust: 100%;
 }
 
-a { color: var(--akzent); text-decoration: none; }
+/* --akzent-schrift: bei heller Themenfarbe eine lesbare, dunklere Fassung. */
+a { color: var(--akzent-schrift, var(--akzent)); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 /* --- Kopf ---------------------------------------------------------------- */
@@ -783,7 +784,7 @@ legend { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color
      unsymmetrisch füllt. Das Symbol sitzt als Flex-Box ohnehin mittig in
      der Zeile – und dort, wo die Schrift nach ihrer Korrektur auch steht. */
 }
-.knoten-zeile.aktiv .knoten-symbol { color: var(--akzent); }
+.knoten-zeile.aktiv .knoten-symbol { color: var(--akzent-schrift, var(--akzent)); }
 
 /* Der Knopf im Editor zeigt das gewählte Symbol und öffnet den Wähler. */
 .namenszeile { display: flex; align-items: stretch; gap: 8px; }
@@ -974,3 +975,27 @@ legend { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color
 .farbe-zurueck[disabled] { color: var(--leise); opacity: .5; cursor: default; }
 .farbe-paperless { margin: 8px 0 0; }
 .farbe-paperless code { font-size: 12px; }
+
+/* --- Eigene Themenfarbe: der Kopf trägt sie --------------------------------- */
+/* Nur wenn in den Einstellungen eine Farbe gesetzt ist (data-akzent); sonst
+   bleibt der Kopf weiss wie im Original. Die Schrift folgt --auf-akzent, das
+   je nach Helligkeit der Farbe hell oder dunkel ist. */
+:root[data-akzent] .kopf {
+  background: var(--akzent); color: var(--auf-akzent); border-bottom-color: transparent;
+}
+:root[data-akzent] .kopf .marke,
+:root[data-akzent] .kopf .benutzer { color: var(--auf-akzent); }
+:root[data-akzent] .kopf .benutzer { opacity: .85; }
+:root[data-akzent] .kopf .knopf:not(.haupt) {
+  background: transparent; color: var(--auf-akzent);
+  border-color: color-mix(in srgb, var(--auf-akzent) 45%, transparent);
+}
+:root[data-akzent] .kopf .knopf:not(.haupt):hover {
+  background: color-mix(in srgb, var(--auf-akzent) 15%, transparent);
+}
+:root[data-akzent] .kopf .suchform input {
+  background: var(--flaeche); border-color: transparent;
+}
+:root[data-akzent] .kopf .knopf.haupt {
+  background: var(--flaeche); color: var(--text); border-color: transparent;
+}
