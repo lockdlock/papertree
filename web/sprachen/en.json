@@ -29,7 +29,7 @@
   "dashboard.leer": "No folders on the dashboard yet. Switch on “Show on the PaperTree dashboard” in a folder's editor.",
   "dashboard.neueste": "Most recent documents",
 
-  "baum.leer": "No folders yet. Create the first one with “+ Folder”.",
+  "baum.leer": "No folders yet. Create the first one with “+” next to “My folders”.",
   "baum.aufklappen": "Expand",
   "baum.zuklappen": "Collapse",
   "baum.nurNavigation": "Navigation only",

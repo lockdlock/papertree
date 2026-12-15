@@ -167,12 +167,16 @@ export function baumZeichnen(aktiveId) {
   const behaelter = document.getElementById('baum');
   behaelter.innerHTML = '';
   symbolsatzSichern();
-  const gemeinsam = kinderVon(GEMEINSAM).length > 0 || baum.gemeinsamAnlegen;
-  if (gemeinsam) {
-    behaelter.append(abschnitt(t('baum.gemeinsam'), baum.gemeinsamAnlegen));
+  // Beide Bereiche tragen ihr "+" in der Überschrift; der Knopf im Kopf
+  // der Seitenleiste wäre daneben doppelt.
+  const kopfKnopf = document.getElementById('ordner-neu');
+  if (kopfKnopf) kopfKnopf.hidden = true;
+  if (kinderVon(GEMEINSAM).length > 0 || baum.gemeinsamAnlegen) {
+    behaelter.append(abschnitt(t('baum.gemeinsam'), baum.gemeinsamAnlegen,
+                               t('baum.gemeinsamNeu'), GEMEINSAM));
     behaelter.append(ebene(GEMEINSAM, aktiveId));
-    behaelter.append(abschnitt(t('baum.eigene'), false));
   }
+  behaelter.append(abschnitt(t('baum.eigene'), true, t('seite.neuerOrdnerTitel'), null));
   if (!kinderVon(null).length) {
     const leer = document.createElement('p');
     leer.className = 'hinweis';
@@ -186,7 +190,7 @@ export function baumZeichnen(aktiveId) {
   zaehlerNachladen();
 }
 
-function abschnitt(text, mitAnlegen) {
+function abschnitt(text, mitAnlegen, titel, elternSchluessel) {
   const kopf = document.createElement('div');
   kopf.className = 'baum-abschnitt';
   const name = document.createElement('span');
@@ -197,8 +201,8 @@ function abschnitt(text, mitAnlegen) {
     neu.type = 'button';
     neu.className = 'knopf klein';
     neu.textContent = '+';
-    neu.title = t('baum.gemeinsamNeu');
-    neu.addEventListener('click', () => beiAnlegen && beiAnlegen(GEMEINSAM));
+    neu.title = titel;
+    neu.addEventListener('click', () => beiAnlegen && beiAnlegen(elternSchluessel));
     kopf.append(neu);
   }
   return kopf;

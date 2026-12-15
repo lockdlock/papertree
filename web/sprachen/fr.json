@@ -29,7 +29,7 @@
   "dashboard.leer": "Aucun dossier sur le tableau de bord. Activez « Afficher sur le tableau de bord PaperTree » dans l'éditeur d'un dossier.",
   "dashboard.neueste": "Documents les plus récents",
 
-  "baum.leer": "Aucun dossier pour l'instant. Créez le premier avec « + Dossier ».",
+  "baum.leer": "Aucun dossier pour l'instant. Créez le premier avec « + » à côté de « Mes dossiers ».",
   "baum.aufklappen": "Déplier",
   "baum.zuklappen": "Replier",
   "baum.nurNavigation": "Navigation seule",
