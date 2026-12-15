@@ -50,10 +50,9 @@ Apache2. PaperTree stays read-only towards Paperless.*
 - 未設定の場合は PaperTree の既定の色です。参考として、paperless-ngx 側のテーマカラーの色番号を欄の下に表示します。
 - ダークモード（明るい／暗い表示）は、paperless の利用者設定に従います。
 
-### 4. 導入手順とバックアップ（Docker を使わない環境向け）
+### 4. 導入手順（Docker を使わない環境向け）
 
 - Proxmox VE Helper Scripts で導入した paperless-ngx（LXC、Docker なし、Apache2 で HTTPS 公開）向けの手順書を追加しました。
-- Docker を使わない環境向けのバックアップスクリプト（SQLite のオンラインバックアップ）を追加しました。
 
 ## 変更した箇所
 
@@ -71,7 +70,7 @@ Apache2. PaperTree stays read-only towards Paperless.*
 | 翻訳（6言語） | `web/sprachen/*.json` | 新機能の文言を ドイツ語・英語・フランス語・イタリア語・スペイン語・日本語 に追加 |
 | 不具合の修正 | `web/stil.css` | 非表示にした要素が表示されてしまう問題（管理者以外に「設定」ボタンが見えていた）を修正 |
 | テスト | `tests/test_rechte.py`、`tests/test_thema.py` | 新規 |
-| 導入・運用 | `deploy/INSTALL-proxmox-lxc-apache.ja.md`、`deploy/papertree-sichern-nativ.sh` | 新規 |
+| 導入 | `deploy/INSTALL-proxmox-lxc-apache.ja.md` | 新規 |
 | 試作（既定では無効） | `web/sidebar-link.js`、`deploy/nginx-paperless-sidebar.conf` | paperless のサイドバーに PaperTree へのリンクを差し込む試作。設定しない限り動作しません |
 
 ### 原作から変えていない点

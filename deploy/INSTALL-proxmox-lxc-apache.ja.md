@@ -238,106 +238,45 @@ cd /opt/papertree && git pull --ff-only && .venv/bin/pip install -r requirements
 git -C /opt/papertree log --oneline -1
 ```
 
-- 更新前に、次節の手動バックアップ（または LXC のスナップショット）を取ってください。データベースの構造は起動時に自動で更新されます。
+- 更新前に、LXC のスナップショットを取ってください。データベースの構造は起動時に自動で更新されます。
 - 原作者の更新を取り込むには、フォーク（`lockdlock/papertree`）を元のリポジトリ（`sommer79/papertree`）と同期し、
   `claude/shared-tree` に反映してから実行します。共有ツリーの改修で変更箇所が多いため、競合の解消が必要になることがあります。
 
 ## 9. バックアップ
 
-**基本は Proxmox の LXC バックアップ（vzdump）で足ります。PaperTree 専用の毎日の自動バックアップは必須ではありません。**
+PaperTree のデータは `/opt/papertree_data`（SQLite のファイル1つとロゴ）だけで、LXC の中にあります。
+**Proxmox の LXC バックアップ（vzdump）に含まれるので、PaperTree のための追加のバックアップは不要です。**
 
-| 方法 | 位置づけ | 守れるもの |
-| --- | --- | --- |
-| LXC バックアップ（vzdump）を毎日 | **必須（これが基本）** | paperless・PaperTree・設定を丸ごと |
-| PaperTree だけの手動バックアップ | 推奨（更新前・大きな整理の前） | PaperTree のデータだけを、すぐ戻せる形で |
-| PaperTree だけの毎日の自動バックアップ | 任意 | 下記「追加したほうがよい場合」に当てはまるときだけ |
-
-**vzdump で足りる理由**
-
-- PaperTree のデータは `/opt/papertree_data`（SQLite 1ファイル＋ロゴ）だけで、LXC の中にあるため vzdump に含まれます。
 - スナップショット方式（ZFS・LVM-thin など）や停止・一時停止方式のバックアップでは、SQLite のファイルは
   「電源が切れた瞬間」と同じ状態で保存されます。SQLite はこの状態から正しく復旧できる設計なので、データは壊れません。
+- PaperTree を更新する前や、共有ツリーを大きく整理する前は、LXC のスナップショットを取ってください。
 
-**追加したほうがよい場合**（どれかに当てはまるとき）
+### PaperTree のデータだけを戻す（共有フォルダを誤って消したときなど）
 
-1. vzdump の間隔が毎日より長い（例：週1回）のに、共有ツリーを頻繁に編集する。
-2. 「誰かが共有フォルダを消した」ときに、paperless を巻き戻さずに PaperTree だけをすぐ戻したい。
-   LXC ごと復元すると、その後に登録した paperless のドキュメントまで巻き戻るためです。
+LXC ごと復元すると、その後に登録した paperless のドキュメントまで巻き戻ります。
+PaperTree のデータだけを戻したい場合は、vzdump のバックアップファイル（`vzdump-lxc-<ID>-<日時>.tar.zst`）から取り出します。
 
-**vzdump から PaperTree のデータだけを取り出す**
-
-LXC のバックアップファイル（`vzdump-lxc-<ID>-<日時>.tar.zst`）から、PaperTree のデータだけを取り出せます
-（Proxmox ホストで実行。バックアップの保存場所は環境に合わせてください）。
+1. Proxmox ホストで取り出す（バックアップの保存場所は環境に合わせてください）。
 
 ```bash
 mkdir -p /tmp/pt-restore && tar -xf /var/lib/vz/dump/vzdump-lxc-<ID>-<日時>.tar.zst -C /tmp/pt-restore ./opt/papertree_data
 ```
 
-取り出した `papertree.sqlite3`（`-wal` ファイルがあればそれも一緒に）を、下記「復元」の手順で LXC に戻します。
-
-### PaperTree だけの手動バックアップ（更新前など）
-
-付属の `deploy/papertree-sichern-nativ.sh` は、SQLite のオンラインバックアップ（動作中でも整合性のあるコピー）で
-データベースを複製し、ロゴと一緒に圧縮します。30日より古いバックアップは自動で削除します。
-
-```bash
-install -m 755 /opt/papertree/deploy/papertree-sichern-nativ.sh /usr/local/sbin/papertree-sichern
-```
-
-```bash
-papertree-sichern /var/backups/papertree
-```
-
-### （任意）毎日 2:30 に自動実行する場合
-
-```bash
-cat >/etc/systemd/system/papertree-sichern.service <<'EOF'
-[Unit]
-Description=PaperTree backup
-
-[Service]
-Type=oneshot
-Environment=PAPERTREE_DB=/opt/papertree_data/papertree.sqlite3
-ExecStart=/usr/local/sbin/papertree-sichern /var/backups/papertree
-EOF
-cat >/etc/systemd/system/papertree-sichern.timer <<'EOF'
-[Unit]
-Description=Daily PaperTree backup
-
-[Timer]
-OnCalendar=*-*-* 02:30:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-EOF
-systemctl daemon-reload && systemctl enable --now papertree-sichern.timer
-```
-
-- 保存先 `/var/backups/papertree` は LXC の中なので、vzdump にも含まれます。
-- 保存期間は `PAPERTREE_BACKUP_TAGE`（日数）で変更できます。
-
-### 復元（PaperTree のデータだけ）
+2. 取り出した `/tmp/pt-restore/opt/papertree_data` の中身（`papertree.sqlite3`、`-wal` ファイルがあればそれも、`logos`）を、
+   LXC の中の作業用フォルダ（例：`/root/pt-restore`）にコピーする（`pct push` や scp など）。
+3. LXC の中で PaperTree を止めて入れ替え、起動する。
 
 ```bash
 systemctl stop papertree
 ```
 
 ```bash
-mkdir -p /tmp/pt-restore && tar -xzf /var/backups/papertree/papertree-<日時>.tar.gz -C /tmp/pt-restore
-```
-
-```bash
-cp /tmp/pt-restore/papertree.sqlite3 /opt/papertree_data/papertree.sqlite3 && rm -f /opt/papertree_data/papertree.sqlite3-wal /opt/papertree_data/papertree.sqlite3-shm
+cp -a /root/pt-restore/. /opt/papertree_data/
 ```
 
 ```bash
 systemctl start papertree
 ```
-
-- ロゴも戻す場合は、`/tmp/pt-restore/logos` を `/opt/papertree_data/logos` にコピーします。
-- vzdump から取り出したファイルを戻す場合は、`papertree.sqlite3` と一緒に `-wal` ファイルもコピーし、
-  上の `rm -f` の部分は実行しないでください（`-wal` に最新の変更が残っていることがあるため）。
 
 ## 10. うまく動かないとき
 
@@ -366,18 +305,18 @@ tail -n 20 /var/log/apache2/error.log
 ## 11. 元に戻す（アンインストール）
 
 1. `paperless-ssl.conf` から PaperTree の行を削除する（またはバックアップに戻す）。
-2. Apache を再読み込みし、PaperTree（とバックアップのタイマーを入れていればそれも）を停止・削除する。
+2. Apache を再読み込みし、PaperTree を停止・削除する。
 
 ```bash
 apachectl configtest && systemctl reload apache2
 ```
 
 ```bash
-systemctl disable --now papertree; systemctl disable --now papertree-sichern.timer 2>/dev/null; rm -f /etc/systemd/system/papertree.service /etc/systemd/system/papertree-sichern.service /etc/systemd/system/papertree-sichern.timer; systemctl daemon-reload
+systemctl disable --now papertree && rm -f /etc/systemd/system/papertree.service && systemctl daemon-reload
 ```
 
 ```bash
-rm -rf /opt/papertree /usr/local/sbin/papertree-sichern
+rm -rf /opt/papertree
 ```
 
 フォルダツリー（共有・個人）と設定も消す場合のみ、次を実行します。
