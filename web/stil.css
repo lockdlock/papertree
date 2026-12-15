@@ -27,8 +27,9 @@
   :root { --inhalt-polster: 12px; --zeile-versatz: 0px; }
 }
 
+/* Dunkel: wie in Paperless eingestellt (data-thema), sonst wie das System. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-thema="hell"]) {
     --grund: #14181e;
     --flaeche: #1b2129;
     --rand: #2c343f;
@@ -39,6 +40,17 @@
     --gefahr: #e06c5c;
     --schatten: 0 1px 2px rgba(0, 0, 0, .4);
   }
+}
+:root[data-thema="dunkel"] {
+  --grund: #14181e;
+  --flaeche: #1b2129;
+  --rand: #2c343f;
+  --text: #e6e9ee;
+  --leise: #93a0b0;
+  --akzent: #6fa1f5;
+  --akzent-leicht: #1e2a3d;
+  --gefahr: #e06c5c;
+  --schatten: 0 1px 2px rgba(0, 0, 0, .4);
 }
 
 * { box-sizing: border-box; }
@@ -119,7 +131,7 @@ a:hover { text-decoration: underline; }
 }
 .knopf:hover { background: var(--akzent-leicht); text-decoration: none; }
 .knopf.klein { padding: 4px 8px; font-size: 13px; }
-.knopf.haupt { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+.knopf.haupt { background: var(--akzent); border-color: var(--akzent); color: var(--auf-akzent, #fff); }
 .knopf.haupt:hover { filter: brightness(1.08); }
 .knopf.gefahr { color: var(--gefahr); border-color: var(--rand); }
 .knopf:disabled { opacity: .5; cursor: default; }
@@ -735,8 +747,9 @@ legend { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color
 .tooltip[data-zeige] { opacity: 1; visibility: visible; }
 
 @media (prefers-color-scheme: dark) {
-  .tooltip { background: #33404f; color: #eef1f5; }
+  :root:not([data-thema="hell"]) .tooltip { background: #33404f; color: #eef1f5; }
 }
+:root[data-thema="dunkel"] .tooltip { background: #33404f; color: #eef1f5; }
 
 .tooltip-pfeil, .tooltip-pfeil::before {
   position: absolute; width: 8px; height: 8px; background: inherit;

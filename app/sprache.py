@@ -89,6 +89,35 @@ def aus_einstellungen(gewaehlt: dict | None) -> dict:
     }
 
 
+# --- Farbe und Hell/Dunkel wie in Paperless ---------------------------------
+_FARBE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _wert(werte: dict, aussen: str, innen: str, flach: str):
+    verschachtelt = werte.get(aussen)
+    if isinstance(verschachtelt, dict) and innen in verschachtelt:
+        return verschachtelt[innen]
+    return werte.get(flach)
+
+
+def thema_aus_einstellungen(gewaehlt: dict | None) -> dict:
+    """Themenfarbe und Dunkelmodus aus dem settings-Teil von ui_settings.
+
+    Wie bei der Sprache gibt es dafür keine eigene Einstellung: PaperTree
+    sieht aus, wie Paperless für diesen Benutzer aussieht. Die Vorgaben sind
+    die von Paperless: Systemeinstellung folgen, keine eigene Farbe.
+    """
+    werte = gewaehlt or {}
+    farbe = str(_wert(werte, "theme", "color", "general-settings:theme:color") or "")
+    system = _wert(werte, "dark_mode", "use_system", "general-settings:dark-mode:use-system")
+    an = _wert(werte, "dark_mode", "enabled", "general-settings:dark-mode:enabled")
+    if system is None or bool(system):
+        dunkel = "system"
+    else:
+        dunkel = "an" if an else "aus"
+    return {"farbe": farbe if _FARBE.match(farbe) else "", "dunkel": dunkel}
+
+
 # --- Texte für die wenigen Seiten, die der Server selbst schreibt -----------
 # Sonst kommt jeder Text aus dem Browser. Zwei Fälle gehen aber direkt an den
 # Benutzer, ohne dass die Oberfläche dazwischenliegt: die Vorschau im Rahmen

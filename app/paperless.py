@@ -17,7 +17,7 @@ import re
 import httpx
 
 from .config import einstellungen
-from .sprache import aus_einstellungen
+from .sprache import aus_einstellungen, thema_aus_einstellungen
 
 # --- Whitelist ---------------------------------------------------------------
 # Jeder Pfad, den PaperTree überhaupt anfragen darf. Alles andere wird
@@ -151,6 +151,8 @@ class Zugang:
             # Leer heisst: keine Angabe, dann entscheidet der Browser.
             "sprache": gewaehlt["sprache"],
             "datumssprache": gewaehlt["datumssprache"],
+            # Farbe und Hell/Dunkel wie in Paperless.
+            "thema": thema_aus_einstellungen((daten or {}).get("settings")),
             # Paperless nennt in ui_settings, wer Vollzugriff hat. PaperTree
             # braucht das nur, um den Einstellungsbereich freizugeben; die
             # Rechte an den Dokumenten prüft weiterhin Paperless selbst.

@@ -923,6 +923,30 @@ function oberflaecheVerdrahten() {
   sucheVerdrahten();
 }
 
+// Farbe und Hell/Dunkel kommen aus Paperless, wie die Sprache: PaperTree hat
+// dafür keine eigene Einstellung (siehe app/sprache.py).
+function themaAnwenden(thema) {
+  const wurzel = document.documentElement;
+  const t = thema || {};
+  if (t.dunkel === 'an') wurzel.dataset.thema = 'dunkel';
+  else if (t.dunkel === 'aus') wurzel.dataset.thema = 'hell';
+  else delete wurzel.dataset.thema;
+  const farbe = /^#[0-9a-fA-F]{6}$/.test(t.farbe || '') ? t.farbe : '';
+  if (!farbe) {
+    for (const name of ['--akzent', '--akzent-leicht', '--auf-akzent']) {
+      wurzel.style.removeProperty(name);
+    }
+    return;
+  }
+  const r = parseInt(farbe.slice(1, 3), 16);
+  const g = parseInt(farbe.slice(3, 5), 16);
+  const b = parseInt(farbe.slice(5, 7), 16);
+  const hell = 0.299 * r + 0.587 * g + 0.114 * b > 160;
+  wurzel.style.setProperty('--akzent', farbe);
+  wurzel.style.setProperty('--akzent-leicht', `color-mix(in srgb, ${farbe} 14%, var(--flaeche))`);
+  wurzel.style.setProperty('--auf-akzent', hell ? '#1c2430' : '#ffffff');
+}
+
 async function start() {
   oberflaecheVerdrahten();
 
@@ -942,6 +966,7 @@ async function start() {
   }
 
   // Jetzt steht fest, was in Paperless eingestellt ist.
+  themaAnwenden(ich.benutzer.thema);
   await spracheEinrichten(ich.benutzer);
   textenSetzen();
 
@@ -992,6 +1017,7 @@ async function start() {
     try { frisch = await api.ich(); } catch (_) { return; }
     const vorher = ich.benutzer || {};
     const jetzt = frisch.benutzer || {};
+    themaAnwenden(jetzt.thema);
     if (vorher.sprache === jetzt.sprache
         && vorher.datumssprache === jetzt.datumssprache) return;
     ich = frisch;
