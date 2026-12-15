@@ -20,7 +20,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
 
-from . import VERSION, db, documents, filters, groups, logos, paperless, sprache
+from . import VERSION, db, documents, filters, groups, logos, paperless, rechte, sprache
 from .config import einstellungen
 from .tree import Baum, Plan, ausfuehrungsart, referenzen
 
@@ -170,17 +170,113 @@ def _bereinigen(daten: dict) -> list:
     return verworfen
 
 
+# --- Eigener und gemeinsamer Baum ---------------------------------------------
+# Jeder Benutzer hat seinen eigenen Baum (A7). Daneben gibt es einen
+# gemeinsamen Baum, den alle sehen – je Ordner beschränkt durch Rechte
+# (app/rechte.py). Die Kennungen der Ordner sind über beide Bäume eindeutig,
+# darum genügt sie, um zu wissen, in welchem Baum ein Ordner liegt.
+_NICHT_GEFUNDEN = {"fehler": "Ordner nicht gefunden"}
+_VERBOTEN = {"fehler": "Dafür fehlen die Rechte"}
+
+
+def _gemeinsam(person: dict) -> tuple:
+    baum = Baum(db.knoten_laden(db.GETEILT))
+    return baum, rechte.Zugriff(baum, person)
+
+
+def _ordner(person: dict, knoten_id: int, lesen: bool = True):
+    """Sucht einen Ordner in beiden Bäumen.
+
+    Gibt (baum, knoten, zugriff) zurück; zugriff ist None im eigenen Baum.
+    Mit lesen=True nur, wenn der Benutzer den Ordner voll sehen darf.
+    """
+    eigentuemer = db.besitzer(knoten_id)
+    if eigentuemer == person["id"]:
+        baum = Baum(db.knoten_laden(person["id"]))
+        return baum, baum.nach_id.get(knoten_id), None
+    if eigentuemer == db.GETEILT:
+        baum, zugriff = _gemeinsam(person)
+        if lesen and not zugriff.sieht(knoten_id):
+            return baum, None, zugriff
+        return baum, baum.nach_id.get(knoten_id), zugriff
+    return None, None, None
+
+
+def _gemeinsamer_eintrag(k, zugriff) -> dict:
+    sicht = zugriff.sicht().get(k.id)
+    if sicht == "durchgang":
+        # Nur der Weg zum freigegebenen Ordner: Name, Stellung, Symbol.
+        return {
+            "id": k.id, "name": k.name, "eltern_id": k.eltern_id,
+            "reihenfolge": k.reihenfolge, "symbol": k.symbol,
+            "als_reiter": False, "auf_dashboard": False,
+            "geteilt": True, "durchgang": True, "stufe": "",
+        }
+    eintrag = _knoten_als_dict(k)
+    stufe = zugriff.stufe(k.id)
+    quelle = zugriff.quelle(k.id)
+    eintrag.update({
+        "geteilt": True,
+        "durchgang": False,
+        "stufe": rechte.STUFEN[stufe],
+        "rechte_eigen": k.rechte is not None,
+        "rechte_von": None if quelle is None or quelle.id == k.id else quelle.id,
+    })
+    if stufe >= rechte.VERWALTEN:
+        eintrag["rechte"] = k.rechte
+    return eintrag
+
+
 @app.get("/api/baum")
 async def baum_lesen(anfrage: Request):
     person = await _benutzer(anfrage)
-    knoten = db.knoten_laden(person["id"])
-    return {"ordner": [_knoten_als_dict(k) for k in knoten]}
+    eigene = [
+        {**_knoten_als_dict(k), "geteilt": False}
+        for k in db.knoten_laden(person["id"])
+    ]
+    baum, zugriff = _gemeinsam(person)
+    sicht = zugriff.sicht()
+    gemeinsame = [
+        _gemeinsamer_eintrag(k, zugriff) for k in baum.nach_id.values() if k.id in sicht
+    ]
+    gemeinsame.sort(key=lambda e: (e["reihenfolge"], e["name"].casefold()))
+    return {
+        "ordner": eigene + gemeinsame,
+        # Neue Ordner auf oberster Ebene des gemeinsamen Baums: nur Admins.
+        "gemeinsam_anlegen": zugriff.darf_anlegen(None),
+    }
+
+
+def _ziel_baum(person: dict, daten: dict):
+    """In welchen Baum ein neuer oder verschobener Ordner gehört."""
+    eltern = daten.get("eltern_id")
+    eltern = int(eltern) if eltern not in (None, "", 0) else None
+    if eltern is None:
+        return (db.GETEILT if daten.get("geteilt") else person["id"]), None
+    eigentuemer = db.besitzer(eltern)
+    if eigentuemer not in (person["id"], db.GETEILT):
+        raise ValueError("Der übergeordnete Ordner wurde nicht gefunden")
+    return eigentuemer, eltern
 
 
 @app.post("/api/baum")
 async def baum_anlegen(anfrage: Request, daten: dict = Body(...)):
     person = await _benutzer(anfrage)
+    besitz, eltern = _ziel_baum(person, daten)
+    roh_rechte = daten.pop("rechte", None)
+    daten.pop("geteilt", None)
     verworfen = _bereinigen(daten)
+    if besitz == db.GETEILT:
+        _, zugriff = _gemeinsam(person)
+        if not zugriff.darf_anlegen(eltern):
+            return JSONResponse(status_code=403, content=_VERBOTEN)
+        neu = db.anlegen(db.GETEILT, daten)
+        # Rechte gleich mitgeben darf nur, wer sie danach auch ändern dürfte.
+        if roh_rechte is not None and (zugriff.admin or (
+            eltern is not None and zugriff.darf_rechte(eltern)
+        )):
+            db.rechte_setzen(neu, rechte.pruefen(roh_rechte))
+        return {"id": neu, "verworfen": verworfen}
     neu = db.anlegen(person["id"], daten)
     return {"id": neu, "verworfen": verworfen}
 
@@ -188,26 +284,86 @@ async def baum_anlegen(anfrage: Request, daten: dict = Body(...)):
 @app.patch("/api/baum/{knoten_id}")
 async def baum_aendern(anfrage: Request, knoten_id: int, daten: dict = Body(...)):
     person = await _benutzer(anfrage)
+    baum, knoten, zugriff = _ordner(person, knoten_id)
+    if knoten is None:
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
+    daten.pop("geteilt", None)
+    if zugriff is None:
+        daten.pop("rechte", None)
+        verworfen = _bereinigen(daten)
+        if not db.aendern(person["id"], knoten_id, daten):
+            return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
+        return {"geaendert": True, "verworfen": verworfen}
+
+    # Gemeinsamer Baum: jede Änderung nach ihrem Recht.
+    neue_rechte = daten.pop("rechte", "unveraendert")
+    if neue_rechte != "unveraendert" and not zugriff.darf_rechte(knoten_id):
+        return JSONResponse(status_code=403, content=_VERBOTEN)
+    if "eltern_id" in daten:
+        ziel = daten["eltern_id"]
+        ziel = int(ziel) if ziel not in (None, "", 0) else None
+        if ziel != knoten.eltern_id:
+            if ziel is not None and db.besitzer(ziel) != db.GETEILT:
+                raise ValueError("Ordner wechseln nicht zwischen den Bäumen")
+            if not zugriff.darf_verschieben(knoten_id, ziel):
+                return JSONResponse(status_code=403, content=_VERBOTEN)
+        else:
+            daten.pop("eltern_id")
+    uebrige = {k for k in daten if k != "eltern_id"}
+    if uebrige and not zugriff.darf_aendern(knoten_id):
+        return JSONResponse(status_code=403, content=_VERBOTEN)
     verworfen = _bereinigen(daten)
-    if not db.aendern(person["id"], knoten_id, daten):
-        return JSONResponse(status_code=404, content={"fehler": "Ordner nicht gefunden"})
+    if daten:
+        db.aendern(db.GETEILT, knoten_id, daten)
+    if neue_rechte != "unveraendert":
+        db.rechte_setzen(knoten_id, rechte.pruefen(neue_rechte))
     return {"geaendert": True, "verworfen": verworfen}
 
 
 @app.delete("/api/baum/{knoten_id}")
 async def baum_loeschen(anfrage: Request, knoten_id: int):
     person = await _benutzer(anfrage)
+    baum, knoten, zugriff = _ordner(person, knoten_id)
+    if knoten is None:
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
+    if zugriff is not None:
+        if not zugriff.darf_loeschen(knoten_id):
+            return JSONResponse(status_code=403, content=_VERBOTEN)
+        db.loeschen(db.GETEILT, knoten_id)
+        return {"geloescht": True}
     if not db.loeschen(person["id"], knoten_id):
-        return JSONResponse(status_code=404, content={"fehler": "Ordner nicht gefunden"})
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
     return {"geloescht": True}
 
 
 @app.post("/api/baum/reihenfolge")
 async def baum_reihenfolge(anfrage: Request, daten: dict = Body(...)):
     person = await _benutzer(anfrage)
-    eltern = daten.get("eltern_id")
-    db.reihenfolge_setzen(person["id"], int(eltern) if eltern else None, daten.get("ids") or [])
+    besitz, eltern = _ziel_baum(person, daten)
+    ids = [int(i) for i in daten.get("ids") or []]
+    if besitz == db.GETEILT:
+        baum, zugriff = _gemeinsam(person)
+        if not zugriff.darf_anlegen(eltern):
+            return JSONResponse(status_code=403, content=_VERBOTEN)
+        for kennung in ids:
+            knoten = baum.nach_id.get(kennung)
+            if knoten is None:
+                raise ValueError("Ordner wechseln nicht zwischen den Bäumen")
+            if knoten.eltern_id != eltern and not zugriff.darf_verschieben(kennung, eltern):
+                return JSONResponse(status_code=403, content=_VERBOTEN)
+    db.reihenfolge_setzen(besitz, eltern, ids)
     return {"gesetzt": True}
+
+
+@app.get("/api/prinzipale")
+async def prinzipale(anfrage: Request):
+    """Gruppen und Benutzer aus Paperless, für die Rechtevergabe."""
+    await _benutzer(anfrage)
+    zugang = _zugang(anfrage)
+    return {
+        "gruppen": await zugang.prinzipale("gruppen"),
+        "benutzer": await zugang.prinzipale("benutzer"),
+    }
 
 
 @app.post("/api/dashboard/reihenfolge")
@@ -229,14 +385,22 @@ _EXPORT_FELDER = (
 
 @app.get("/api/baum/export")
 async def baum_export(anfrage: Request):
-    """Der ganze Baum als JSON – damit die Struktur nicht an PaperTree hängt."""
+    """Der ganze Baum als JSON – damit die Struktur nicht an PaperTree hängt.
+
+    Mit ?geteilt=1 der gemeinsame Baum, samt Rechten – nur für Admins.
+    """
     person = await _benutzer(anfrage)
-    baum = Baum(db.knoten_laden(person["id"]))
+    geteilt = anfrage.query_params.get("geteilt") in ("1", "true")
+    if geteilt and not person.get("admin"):
+        return JSONResponse(status_code=403, content=_VERBOTEN)
+    baum = Baum(db.knoten_laden(db.GETEILT if geteilt else person["id"]))
 
     def zweig(eltern_id):
         aeste = []
         for knoten in baum.kinder(eltern_id):
             eintrag = {feld: getattr(knoten, feld) for feld in _EXPORT_FELDER}
+            if geteilt and knoten.rechte is not None:
+                eintrag["rechte"] = knoten.rechte
             kinder = zweig(knoten.id)
             if kinder:
                 eintrag["kinder"] = kinder
@@ -258,9 +422,11 @@ async def baum_import(anfrage: Request, daten: dict = Body(...)):
     Ein vorhandener Baum bleibt unangetastet.
     """
     person = await _benutzer(anfrage)
-    eltern = daten.get("eltern_id")
-    eltern = int(eltern) if eltern else None
-    if eltern is not None and db.knoten_einzeln(person["id"], eltern) is None:
+    besitz, eltern = _ziel_baum(person, daten)
+    if besitz == db.GETEILT and not person.get("admin"):
+        # In den gemeinsamen Baum liest nur ein Admin ein.
+        return JSONResponse(status_code=403, content=_VERBOTEN)
+    if eltern is not None and db.knoten_einzeln(besitz, eltern) is None:
         return JSONResponse(status_code=404, content={"fehler": "Zielordner nicht gefunden"})
 
     gezaehlt = {"angelegt": 0, "verworfen": []}
@@ -275,7 +441,9 @@ async def baum_import(anfrage: Request, daten: dict = Body(...)):
             neu = {feld: eintrag.get(feld) for feld in _EXPORT_FELDER if feld in eintrag}
             gezaehlt["verworfen"].extend(_bereinigen(neu))
             neu["eltern_id"] = unter
-            kennung = db.anlegen(person["id"], neu)
+            kennung = db.anlegen(besitz, neu)
+            if besitz == db.GETEILT and eintrag.get("rechte") is not None:
+                db.rechte_setzen(kennung, rechte.pruefen(eintrag.get("rechte")))
             gezaehlt["angelegt"] += 1
             einlesen(eintrag.get("kinder"), kennung, tiefe + 1)
 
@@ -288,13 +456,26 @@ async def baum_effektiv(anfrage: Request, knoten_id: int):
     """Der effektive Filter: geerbter Teil plus eigener (F1.5), samt Prüfung
     der genannten Paperless-Objekte (F1.8)."""
     person = await _benutzer(anfrage)
-    baum = Baum(db.knoten_laden(person["id"]))
-    knoten = baum.nach_id.get(knoten_id)
+    baum, knoten, zugriff = _ordner(person, knoten_id)
     if knoten is None:
-        return JSONResponse(status_code=404, content={"fehler": "Ordner nicht gefunden"})
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
 
     plan = baum.plan(knoten_id)
     fehlend = await _fehlende_referenzen(anfrage, knoten.filter) if knoten.filter else {}
+    if zugriff is not None and not zugriff.vorfahren_sichtbar(knoten_id):
+        # Was ein unsichtbarer Vorfahre filtert, bleibt verborgen; es wirkt
+        # trotzdem, denn der Plan wird auf dem Server gebildet.
+        return {
+            "geerbt": [],
+            "geerbt_verborgen": True,
+            "fuer_kind": [dict(knoten.filter)] if knoten.eigener_filter and knoten.filter else [],
+            "eigen": knoten.filter,
+            "effektiv": [],
+            "plan": None,
+            "art": ausfuehrungsart(plan),
+            "nennt": referenzen(knoten.filter or {}),
+            "fehlend": fehlend,
+        }
     return {
         "geerbt": baum.geerbte_saetze(knoten_id),
         "fuer_kind": baum.saetze_fuer_kind(knoten_id),
@@ -328,9 +509,9 @@ async def _fehlende_referenzen(anfrage: Request, filter_satz: dict) -> dict:
 @app.get("/api/baum/{knoten_id}/anzahl")
 async def baum_anzahl(anfrage: Request, knoten_id: int):
     person = await _benutzer(anfrage)
-    baum = Baum(db.knoten_laden(person["id"]))
-    if knoten_id not in baum.nach_id:
-        return JSONResponse(status_code=404, content={"fehler": "Ordner nicht gefunden"})
+    baum, knoten, _ = _ordner(person, knoten_id)
+    if knoten is None:
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
     return {"anzahl": await documents.anzahl(_zugang(anfrage), baum.plan(knoten_id))}
 
 
@@ -338,10 +519,9 @@ async def baum_anzahl(anfrage: Request, knoten_id: int):
 async def baum_gruppen(anfrage: Request, knoten_id: int):
     """Die dynamischen Unterordner eines Ordners (F4)."""
     person = await _benutzer(anfrage)
-    baum = Baum(db.knoten_laden(person["id"]))
-    knoten = baum.nach_id.get(knoten_id)
+    baum, knoten, _ = _ordner(person, knoten_id)
     if knoten is None:
-        return JSONResponse(status_code=404, content={"fehler": "Ordner nicht gefunden"})
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
     if not groups.gueltig(knoten.gruppieren_nach):
         return {"dimension": "", "gruppen": []}
 
@@ -374,10 +554,9 @@ async def baum_dokumente(
     tag: str | None = None,
 ):
     person = await _benutzer(anfrage)
-    baum = Baum(db.knoten_laden(person["id"]))
-    knoten = baum.nach_id.get(knoten_id)
+    baum, knoten, _ = _ordner(person, knoten_id)
     if knoten is None:
-        return JSONResponse(status_code=404, content={"fehler": "Ordner nicht gefunden"})
+        return JSONResponse(status_code=404, content=_NICHT_GEFUNDEN)
 
     sortierung = ordering if ordering and filters.sortierung_gueltig(ordering) else knoten.sortierung
     zusaetze: list = []

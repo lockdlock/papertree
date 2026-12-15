@@ -70,6 +70,12 @@ class Knoten:
     # Name eines Symbols aus dem mitgelieferten Satz. Leer heisst: das
     # Standardsymbol, also ein Ordner.
     symbol: str = ""
+    # Gemeinsamer Baum: der Ordner gehört allen, nicht einem Benutzer.
+    geteilt: bool = False
+    # Rechte je Ordner (nur im gemeinsamen Baum). None heisst: vom
+    # übergeordneten Ordner geerbt; sonst eine Liste von Einträgen
+    # {"art": "gruppe"|"benutzer", "id": int, "stufe": "lesen"|...}.
+    rechte: list | None = None
 
 
 @dataclass

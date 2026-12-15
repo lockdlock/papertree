@@ -38,6 +38,10 @@ ERLAUBTE_PFADE = tuple(
         r"^/api/storage_paths/$",
         r"^/api/custom_fields/$",
         r"^/api/ui_settings/$",
+        # Für die Rechtevergabe im gemeinsamen Baum: Namen von Gruppen und
+        # Benutzern. Nur gelesen, wie alles andere auch.
+        r"^/api/groups/$",
+        r"^/api/users/$",
     )
 )
 
@@ -151,6 +155,8 @@ class Zugang:
             # braucht das nur, um den Einstellungsbereich freizugeben; die
             # Rechte an den Dokumenten prüft weiterhin Paperless selbst.
             "admin": bool(person.get("is_superuser")),
+            # Die Gruppen des Benutzers – für die Rechte im gemeinsamen Baum.
+            "gruppen": [int(g) for g in (person.get("groups") or []) if str(g).isdigit()],
             "anzeige": (
                 " ".join(
                     t for t in (person.get("first_name"), person.get("last_name")) if t
@@ -193,6 +199,29 @@ class Zugang:
             if not daten.get("next") or len(gesammelt) >= einstellungen.MAX_IDS:
                 break
             seite += 1
+        return gesammelt
+
+    async def prinzipale(self, art: str) -> list:
+        """Gruppen oder Benutzer, nur Kennung und Name (Rechtevergabe).
+
+        Wer sie in Paperless nicht sehen darf, bekommt eine leere Liste –
+        die Rechte lassen sich dann über die Kennung noch zeigen.
+        """
+        pfad = {"gruppen": "/api/groups/", "benutzer": "/api/users/"}[art]
+        gesammelt: list = []
+        seite = 1
+        try:
+            while seite <= 40:
+                daten = await self.json(pfad, {"page": seite, "page_size": 250})
+                for e in daten.get("results") or []:
+                    gesammelt.append(
+                        {"id": e.get("id"), "name": e.get("name") or e.get("username") or ""}
+                    )
+                if not daten.get("next"):
+                    break
+                seite += 1
+        except PaperlessFehler:
+            return []
         return gesammelt
 
     async def stammdaten(self, art: str) -> list:

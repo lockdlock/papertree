@@ -24,7 +24,11 @@ from .tree import (
     Knoten,
 )
 
-SCHEMA_STAND = 6
+SCHEMA_STAND = 7
+
+# Der gemeinsame Baum gehört keinem Benutzer: er liegt unter dieser Kennung.
+# Paperless vergibt Benutzerkennungen ab 1, die 0 ist also frei.
+GETEILT = 0
 
 # Erweiterungen am Schema, der Reihenfolge nach. Stand 1 ist die Tabelle unten.
 _WANDLUNGEN = {
@@ -42,6 +46,10 @@ _WANDLUNGEN = {
         # dafür nicht: dort zählt die Stellung unter dem eigenen Elternordner,
         # auf der Startseite stehen Ordner aus verschiedenen Ebenen nebeneinander.
         "ALTER TABLE ordner ADD COLUMN dashboard_reihenfolge INTEGER NOT NULL DEFAULT 0",
+    ],
+    7: [
+        # Rechte je Ordner im gemeinsamen Baum. NULL heisst: geerbt.
+        "ALTER TABLE ordner ADD COLUMN rechte TEXT",
     ],
     5: [
         # Ein Ordner kann als Reiter seines übergeordneten Ordners erscheinen
@@ -89,6 +97,7 @@ CREATE TABLE IF NOT EXISTS ordner (
     symbol             TEXT    NOT NULL DEFAULT '',
     als_reiter         INTEGER NOT NULL DEFAULT 0,
     dashboard_reihenfolge INTEGER NOT NULL DEFAULT 0,
+    rechte             TEXT,
     erstellt           TEXT    NOT NULL,
     geaendert          TEXT    NOT NULL
 );
@@ -218,7 +227,40 @@ def _als_knoten(zeile: sqlite3.Row) -> Knoten:
             zeile["gruppieren_nach"] if "gruppieren_nach" in zeile.keys() else ""
         ) or "",
         symbol=(zeile["symbol"] if "symbol" in zeile.keys() else "") or "",
+        geteilt=zeile["benutzer"] == GETEILT,
+        rechte=_rechte_lesen(zeile["rechte"] if "rechte" in zeile.keys() else None),
     )
+
+
+def _rechte_lesen(roh):
+    if roh is None:
+        return None
+    try:
+        wert = json.loads(roh)
+    except ValueError:
+        return None
+    return wert if isinstance(wert, list) else None
+
+
+def besitzer(knoten_id: int):
+    """Wem der Ordner gehört: eine Benutzerkennung, GETEILT oder None."""
+    with verbinde() as v:
+        zeile = v.execute("SELECT benutzer FROM ordner WHERE id = ?", (knoten_id,)).fetchone()
+    return None if zeile is None else int(zeile["benutzer"])
+
+
+def rechte_setzen(knoten_id: int, rechte) -> None:
+    """Rechte eines Ordners im gemeinsamen Baum; None heisst: erben."""
+    with verbinde() as v:
+        v.execute(
+            "UPDATE ordner SET rechte = ?, geaendert = ? WHERE id = ? AND benutzer = ?",
+            (
+                None if rechte is None else json.dumps(rechte, ensure_ascii=False),
+                _jetzt(),
+                knoten_id,
+                GETEILT,
+            ),
+        )
 
 
 def knoten_laden(benutzer: int) -> list:
