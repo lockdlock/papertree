@@ -1,5 +1,12 @@
 # PaperTree
 
+> **Fork notice / フォークについて** — This is a fork of
+> [sommer79/papertree](https://github.com/sommer79/papertree) with a Japanese
+> translation, a shared folder tree with per-folder permissions and an admin
+> theme color. See [FORK.md](FORK.md) (Japanese, with an English summary).
+> 原作に日本語訳と共有ツリー（フォルダごとの権限）などを追加したフォークです。
+> 変更点・追加機能・謝辞は [FORK.md](FORK.md) をご覧ください。
+
 A read-only navigation and reading layer on top of Paperless-ngx. Views live
 as a tree inside PaperTree; Paperless stays the source of truth for the
 documents themselves.
